@@ -9,6 +9,7 @@ from app.dependencies import get_assistant_service
 from app.llm.base import LLMRateLimitError, LLMTimeoutError, LLMUnavailableError
 from app.main import create_app
 from app.repositories import ConversationNotFoundError
+from app.tools import ToolConfirmationError, ToolExecutionRejectedError, ToolPolicyError
 
 VALID_DATABASE_URL = "postgresql+psycopg://app:password@localhost:5432/assistente_virtual"
 
@@ -16,15 +17,16 @@ VALID_DATABASE_URL = "postgresql+psycopg://app:password@localhost:5432/assistent
 class FakeAssistantService:
     def __init__(self, response: AssistantResponse | Exception) -> None:
         self.response = response
-        self.calls: list[tuple[str, UUID | None, str | None]] = []
+        self.calls: list[tuple[str, UUID | None, str | None, UUID | None]] = []
 
     async def receive_message(
         self,
         message: str,
         conversation_id: UUID | None = None,
         request_id: str | None = None,
+        confirmation_id: UUID | None = None,
     ) -> AssistantResponse:
-        self.calls.append((message, conversation_id, request_id))
+        self.calls.append((message, conversation_id, request_id, confirmation_id))
         if isinstance(self.response, Exception):
             raise self.response
         return self.response
@@ -65,6 +67,7 @@ async def test_chat_returns_a_new_conversation_response(monkeypatch: pytest.Monk
 
     assert result.status_code == 200
     assert result.json() == {
+        "status": "completed",
         "conversation_id": str(response.conversation_id),
         "response": "Olá! Como posso ajudar?",
     }
@@ -111,6 +114,88 @@ async def test_chat_rejects_invalid_requests(
     assert service.calls == []
 
 
+async def test_chat_returns_a_pending_confirmation_with_a_safe_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conversation_id = uuid4()
+    confirmation_id = uuid4()
+    service = FakeAssistantService(
+        AssistantResponse(
+            conversation_id=conversation_id,
+            response="Confirme a ação pendente para continuar.",
+            status="pending_confirmation",
+            confirmation_id=confirmation_id,
+            provider="fake",
+            model="fake-model",
+        )
+    )
+    application = create_application(monkeypatch, service)
+
+    async with application.router.lifespan_context(application):
+        transport = ASGITransport(app=application)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            result = await client.post("/api/v1/chat", json={"message": "Cancelar"})
+
+    assert result.status_code == 200
+    assert result.json() == {
+        "status": "pending_confirmation",
+        "conversation_id": str(conversation_id),
+        "confirmation_id": str(confirmation_id),
+        "response": "Confirme a ação pendente para continuar.",
+    }
+
+
+async def test_chat_accepts_a_confirmation_in_its_conversation_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conversation_id = uuid4()
+    confirmation_id = uuid4()
+    service = FakeAssistantService(create_response(conversation_id))
+    application = create_application(monkeypatch, service)
+
+    async with application.router.lifespan_context(application):
+        transport = ASGITransport(app=application)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            result = await client.post(
+                "/api/v1/chat",
+                json={
+                    "message": "confirmo",
+                    "conversation_id": str(conversation_id),
+                    "confirmation_id": str(confirmation_id),
+                },
+            )
+
+    assert result.status_code == 200
+    assert service.calls[0][0] == "confirmo"
+    assert service.calls[0][1] == conversation_id
+    assert service.calls[0][3] == confirmation_id
+
+
+async def test_chat_rejects_an_invalid_confirmation_without_internal_details(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conversation_id = uuid4()
+    application = create_application(
+        monkeypatch,
+        FakeAssistantService(ToolConfirmationError("invalid_confirmation_id")),
+    )
+
+    async with application.router.lifespan_context(application):
+        transport = ASGITransport(app=application, raise_app_exceptions=False)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            result = await client.post(
+                "/api/v1/chat",
+                json={
+                    "message": "confirmo",
+                    "conversation_id": str(conversation_id),
+                    "confirmation_id": str(uuid4()),
+                },
+            )
+
+    assert result.status_code == 409
+    assert "invalid_confirmation_id" not in result.text
+
+
 async def test_chat_rejects_message_above_configured_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CHAT_MESSAGE_MAX_LENGTH", "5")
     service = FakeAssistantService(create_response())
@@ -133,6 +218,8 @@ async def test_chat_rejects_message_above_configured_limit(monkeypatch: pytest.M
         (LLMRateLimitError("api-key"), 429),
         (LLMUnavailableError("api-key"), 503),
         (LLMTimeoutError("api-key"), 504),
+        (ToolPolicyError("invalid_tool_arguments"), 422),
+        (ToolExecutionRejectedError("tool_unavailable"), 422),
         (RuntimeError("api-key prompt-interno"), 500),
     ],
 )
@@ -164,6 +251,7 @@ async def test_chat_is_documented_in_openapi(monkeypatch: pytest.MonkeyPatch) ->
     assert result.status_code == 200
     operation = result.json()["paths"]["/api/v1/chat"]["post"]
     assert operation["tags"] == ["chat"]
-    assert operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith(
-        "/ChatResponse"
-    )
+    schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
+    references = {entry["$ref"] for entry in schema["anyOf"]}
+    assert any(reference.endswith("/ChatResponse") for reference in references)
+    assert any(reference.endswith("/ChatConfirmationResponse") for reference in references)

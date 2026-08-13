@@ -11,11 +11,17 @@ from app.llm.base import (
     LLMProvider,
     LLMRequest,
     LLMResponse,
+    LLMToolCall,
+    LLMToolResultMessage,
     LLMUnavailableError,
     LLMUsage,
 )
-from app.models import Conversation, Message, MessageRole, User
+from app.models import Conversation, Message, MessageRole, ToolCallStatus, User
 from app.repositories import ConversationNotFoundError
+from app.tools.executor import ToolExecutor, ToolTransientError
+from app.tools.policy import PendingConfirmationStore, ToolConfirmationError, ToolPolicy
+from app.tools.registry import ToolRegistry
+from app.tools.schemas import AppointmentData, FinancialSummaryResult
 
 
 class FakeLLMProvider(LLMProvider):
@@ -28,6 +34,16 @@ class FakeLLMProvider(LLMProvider):
         if isinstance(self._response, Exception):
             raise self._response
         return self._response
+
+
+class SequencedLLMProvider(LLMProvider):
+    def __init__(self, responses: list[LLMResponse]) -> None:
+        self._responses = iter(responses)
+        self.requests: list[LLMRequest] = []
+
+    async def generate(self, request: LLMRequest) -> LLMResponse:
+        self.requests.append(request)
+        return next(self._responses)
 
 
 def create_service(
@@ -149,3 +165,236 @@ async def test_receive_message_rejects_empty_content(message: str) -> None:
     conversations.create.assert_not_called()
     messages.create.assert_not_called()
     assert provider.requests == []
+
+
+def create_tool_enabled_service(
+    provider: LLMProvider,
+    handler: MagicMock,
+    additional_handlers: dict[str, MagicMock] | None = None,
+) -> tuple[AssistantService, MagicMock, MagicMock, Conversation]:
+    user = User(id=uuid4(), name="Usuario interno")
+    conversation = Conversation(id=uuid4(), user_id=user.id)
+    users = MagicMock()
+    conversations = MagicMock()
+    messages = MagicMock()
+    audit_calls = MagicMock()
+    users.get_or_create_internal_user.return_value = user
+    conversations.create.return_value = conversation
+    conversations.get_for_user.return_value = conversation
+    stored_messages: list[Message] = []
+
+    def create_message(conversation_id: object, role: MessageRole, content: str) -> Message:
+        created_message = Message(conversation_id=conversation_id, role=role, content=content)
+        stored_messages.append(created_message)
+        return created_message
+
+    messages.create.side_effect = create_message
+    messages.list_recent.side_effect = lambda _: list(stored_messages)
+    registry = ToolRegistry()
+    service = AssistantService(
+        provider=provider,
+        user_repository=users,
+        conversation_repository=conversations,
+        message_repository=messages,
+        timezone="America/Sao_Paulo",
+        context_message_limit=20,
+        tool_registry=registry,
+        tool_policy=ToolPolicy(
+            registry=registry,
+            context_validator=MagicMock(),
+            pending_confirmations=PendingConfirmationStore(),
+        ),
+        tool_executor=ToolExecutor(
+            registry,
+            {"financial_summary": handler, **(additional_handlers or {})},
+        ),
+        tool_call_repository=audit_calls,
+        clock=lambda: datetime(2026, 8, 13, 9, 0, tzinfo=ZoneInfo("America/Sao_Paulo")),
+        request_id_factory=lambda: "request-id",
+    )
+    return service, messages, audit_calls, conversation
+
+
+async def test_receive_message_requires_a_matching_confirmation_before_an_ambiguous_tool() -> None:
+    provider = SequencedLLMProvider(
+        [
+            LLMResponse(
+                tool_call=LLMToolCall(
+                    id="call-1",
+                    name="cancel_appointment",
+                    arguments={"appointment_id": "appointment-1"},
+                ),
+                provider="fake",
+                model="fake-model",
+            ),
+            LLMResponse(text="O compromisso foi cancelado.", provider="fake", model="fake-model"),
+        ]
+    )
+    cancel_handler = MagicMock(
+        return_value=AppointmentData(
+            appointment_id="appointment-1",
+            title="Consulta",
+            start_datetime="2026-08-14T09:00:00-03:00",
+        )
+    )
+    service, _, audit_calls, conversation = create_tool_enabled_service(
+        provider,
+        MagicMock(),
+        additional_handlers={"cancel_appointment": cancel_handler},
+    )
+
+    pending = await service.receive_message("Cancele a consulta")
+
+    assert pending.status == "pending_confirmation"
+    assert pending.confirmation_id is not None
+    assert cancel_handler.call_count == 0
+    assert [call.kwargs["status"] for call in audit_calls.create.call_args_list] == [
+        ToolCallStatus.PENDING_CONFIRMATION
+    ]
+    with pytest.raises(ToolConfirmationError):
+        await service.receive_message(
+            "confirmo",
+            conversation_id=conversation.id,
+            confirmation_id=uuid4(),
+        )
+    assert cancel_handler.call_count == 0
+
+    completed = await service.receive_message(
+        "confirmo",
+        conversation_id=conversation.id,
+        confirmation_id=pending.confirmation_id,
+    )
+
+    assert completed.status == "completed"
+    assert completed.response == "O compromisso foi cancelado."
+    cancel_handler.assert_called_once()
+    assert [call.kwargs["status"] for call in audit_calls.create.call_args_list] == [
+        ToolCallStatus.PENDING_CONFIRMATION,
+        ToolCallStatus.ATTEMPTED,
+        ToolCallStatus.SUCCESS,
+    ]
+    assert provider.requests[1].tools == []
+
+
+async def test_receive_message_executes_one_validated_tool_and_persists_the_final_response() -> (
+    None
+):
+    provider = SequencedLLMProvider(
+        [
+            LLMResponse(
+                tool_call=LLMToolCall(
+                    id="call-1",
+                    name="financial_summary",
+                    arguments={"start_datetime": "2026-08-01T00:00:00-03:00"},
+                ),
+                provider="fake",
+                model="fake-model",
+            ),
+            LLMResponse(text="Voce gastou R$ 85,00.", provider="fake", model="fake-model"),
+        ]
+    )
+    handler = MagicMock(
+        return_value=FinancialSummaryResult(
+            income_total="0.00",
+            expense_total="85.00",
+            balance="-85.00",
+        )
+    )
+    service, messages, audit_calls, conversation = create_tool_enabled_service(provider, handler)
+
+    response = await service.receive_message("Quanto gastei?")
+
+    assert response.response == "Voce gastou R$ 85,00."
+    assert response.conversation_id == conversation.id
+    assert [definition.name for definition in provider.requests[0].tools] == [
+        tool.name for tool in ToolRegistry().registrations()
+    ]
+    assert provider.requests[1].tools == []
+    assert isinstance(provider.requests[1].messages[-1], LLMToolResultMessage)
+    assert provider.requests[1].messages[-1].result.status == "success"
+    assert [call.args[1] for call in messages.create.call_args_list] == [
+        MessageRole.USER,
+        MessageRole.TOOL,
+        MessageRole.ASSISTANT,
+    ]
+    assert [call.kwargs["status"] for call in audit_calls.create.call_args_list] == [
+        ToolCallStatus.ATTEMPTED,
+        ToolCallStatus.SUCCESS,
+    ]
+    handler.assert_called_once()
+
+
+async def test_receive_message_returns_a_final_response_after_a_safe_tool_failure() -> None:
+    provider = SequencedLLMProvider(
+        [
+            LLMResponse(
+                tool_call=LLMToolCall(
+                    id="call-1",
+                    name="financial_summary",
+                    arguments={"start_datetime": "2026-08-01T00:00:00-03:00"},
+                ),
+                provider="fake",
+                model="fake-model",
+            ),
+            LLMResponse(text="Nao consegui consultar agora.", provider="fake", model="fake-model"),
+        ]
+    )
+    handler = MagicMock(side_effect=ToolTransientError("dependency_unavailable"))
+    service, messages, audit_calls, _ = create_tool_enabled_service(provider, handler)
+
+    response = await service.receive_message("Quanto gastei?")
+
+    assert response.response == "Nao consegui consultar agora."
+    assert isinstance(provider.requests[1].messages[-1], LLMToolResultMessage)
+    assert provider.requests[1].messages[-1].result.status == "error"
+    assert [call.kwargs["status"] for call in audit_calls.create.call_args_list] == [
+        ToolCallStatus.ATTEMPTED,
+        ToolCallStatus.ERROR,
+    ]
+    assert messages.create.call_args_list[-1].args[1] is MessageRole.ASSISTANT
+    handler.assert_called_once()
+
+
+async def test_receive_message_stops_an_invalid_tool_chain_without_executing_a_second_tool() -> (
+    None
+):
+    provider = SequencedLLMProvider(
+        [
+            LLMResponse(
+                tool_call=LLMToolCall(
+                    id="call-1",
+                    name="financial_summary",
+                    arguments={"start_datetime": "2026-08-01T00:00:00-03:00"},
+                ),
+                provider="fake",
+                model="fake-model",
+            ),
+            LLMResponse(
+                tool_call=LLMToolCall(
+                    id="call-2",
+                    name="financial_summary",
+                    arguments={"start_datetime": "2026-08-01T00:00:00-03:00"},
+                ),
+                provider="fake",
+                model="fake-model",
+            ),
+        ]
+    )
+    handler = MagicMock(
+        return_value=FinancialSummaryResult(
+            income_total="0.00",
+            expense_total="85.00",
+            balance="-85.00",
+        )
+    )
+    service, _, audit_calls, _ = create_tool_enabled_service(provider, handler)
+
+    response = await service.receive_message("Quanto gastei?")
+
+    assert "segurança" in response.response
+    assert [call.kwargs["status"] for call in audit_calls.create.call_args_list] == [
+        ToolCallStatus.ATTEMPTED,
+        ToolCallStatus.SUCCESS,
+        ToolCallStatus.REJECTED,
+    ]
+    handler.assert_called_once()

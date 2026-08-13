@@ -14,6 +14,9 @@ from app.llm.base import (
     LLMRateLimitError,
     LLMRequest,
     LLMTimeoutError,
+    LLMToolDefinition,
+    LLMToolResult,
+    LLMToolResultMessage,
     LLMUnavailableError,
 )
 from app.llm.gemini import GEMINI_PROVIDER_NAME, GeminiProvider
@@ -95,7 +98,92 @@ async def test_generate_converts_request_and_normalizes_response() -> None:
     ]
     assert call.kwargs["config"].system_instruction == "Responda em português.\n\nSeja conciso."
     assert call.kwargs["config"].tools is None
-    assert call.kwargs["config"].automatic_function_calling is None
+    assert call.kwargs["config"].automatic_function_calling.disable is True
+
+
+async def test_generate_converts_tools_and_returns_a_tool_call_without_executing_it() -> None:
+    function_call = SimpleNamespace(
+        id="call-1",
+        name="list_transactions",
+        args={"period": "current_month"},
+    )
+    response = create_response(text=None)
+    response.function_calls = [function_call]
+    client = create_client(response)
+    provider = GeminiProvider(api_key="secret", model="gemini-test", client=client)
+    request = LLMRequest(
+        messages=[LLMMessage(role="user", content="Quanto gastei este mes?")],
+        tools=[
+            LLMToolDefinition(
+                name="list_transactions",
+                description="Lista transacoes registradas.",
+                parameters={
+                    "type": "object",
+                    "properties": {"period": {"type": "string"}},
+                    "required": ["period"],
+                },
+            )
+        ],
+    )
+
+    generated_response = await provider.generate(request)
+
+    assert generated_response.is_tool_call is True
+    assert generated_response.tool_call is not None
+    assert generated_response.tool_call.id == "call-1"
+    assert generated_response.tool_call.name == "list_transactions"
+    assert generated_response.tool_call.arguments == {"period": "current_month"}
+    tool = client.aio.models.generate_content.call_args.kwargs["config"].tools[0]
+    assert tool.function_declarations[0].name == "list_transactions"
+    assert tool.function_declarations[0].parameters is not None
+    client.aio.models.generate_content.assert_awaited_once()
+
+
+async def test_generate_converts_a_tool_result_message_for_gemini_continuation() -> None:
+    client = create_client(create_response())
+    provider = GeminiProvider(api_key="secret", model="gemini-test", client=client)
+    request = LLMRequest(
+        messages=[
+            LLMMessage(role="user", content="Quanto gastei este mes?"),
+            LLMToolResultMessage(
+                tool_call_id="call-1",
+                tool_name="financial_summary",
+                result=LLMToolResult(status="success", result={"total": "85.00"}),
+            ),
+        ]
+    )
+
+    await provider.generate(request)
+
+    result_content = client.aio.models.generate_content.call_args.kwargs["contents"][1]
+    function_response = result_content.parts[0].function_response
+    assert result_content.role == "user"
+    assert function_response.id == "call-1"
+    assert function_response.name == "financial_summary"
+    assert function_response.response == {
+        "output": {"status": "success", "result": {"total": "85.00"}}
+    }
+
+
+@pytest.mark.parametrize(
+    "function_calls",
+    [
+        [SimpleNamespace(id=None, name="list_transactions", args={"period": "month"})],
+        [SimpleNamespace(id="call-1", name="list_transactions", args={})],
+        [SimpleNamespace(id="call-1", name="invalid tool", args={"period": "month"})],
+        [
+            SimpleNamespace(id="call-1", name="list_transactions", args={"period": "month"}),
+            SimpleNamespace(id="call-2", name="financial_summary", args={"period": "month"}),
+        ],
+    ],
+)
+async def test_generate_rejects_malformed_or_unsupported_tool_calls(function_calls: object) -> None:
+    response = create_response(text=None)
+    response.function_calls = function_calls
+    provider = GeminiProvider(api_key="secret", model="gemini-test", client=create_client(response))
+
+    with pytest.raises(LLMInvalidResponseError):
+        await provider.generate(LLMRequest(messages=[LLMMessage(role="user", content="Ola")]))
 
 
 @pytest.mark.parametrize(

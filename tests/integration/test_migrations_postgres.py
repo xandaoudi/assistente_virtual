@@ -29,11 +29,13 @@ def test_migrations_apply_idempotently_to_postgresql(monkeypatch: pytest.MonkeyP
     try:
         command.upgrade(config, "head")
         command.upgrade(config, "head")
+        command.downgrade(config, "20260813_01")
+        command.upgrade(config, "head")
 
         engine = create_engine(database_url)
         with engine.connect() as connection:
             migration_context = MigrationContext.configure(connection)
-            assert migration_context.get_current_revision() == "20260813_01"
+            assert migration_context.get_current_revision() == "20260813_03"
         engine.dispose()
     finally:
         dispose_engine()

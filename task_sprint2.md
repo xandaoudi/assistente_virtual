@@ -376,7 +376,7 @@ resposta em português persistida na conversa
 - [x] construir as imagens Docker sem cache;
 - [x] iniciar o ambiente com Docker Compose e confirmar API e banco saudáveis;
 - [x] validar o OpenAPI e `POST /api/v1/chat` com provider controlado no ambiente de teste;
-- [ ] executar, mediante credencial disponibilizada exclusivamente pelo ambiente, uma chamada real ao Gemini;
+- [x] executar, mediante credencial disponibilizada exclusivamente pelo ambiente, uma chamada real ao Gemini;
 - [x] continuar a mesma conversa e confirmar o uso do histórico recente;
 - [x] reiniciar os containers e confirmar a persistência das conversas e mensagens;
 - [x] simular timeout, rate limit, resposta vazia e indisponibilidade do provider;
@@ -421,7 +421,7 @@ S2-001 → S2-002 → S2-003 → S2-004 ─────────────�
 - [x] erros do Gemini tratados sem exposição de dados sensíveis;
 - [x] testes unitários passando sem rede e sem credencial real;
 - [x] testes de integração com PostgreSQL passando;
-- [ ] teste real opt-in do Gemini validado com credencial fornecida pelo ambiente;
+- [x] teste real opt-in do Gemini validado com credencial fornecida pelo ambiente;
 - [x] migrations aplicáveis em banco vazio e sobre a revisão da Sprint 1;
 - [x] conversas e mensagens persistidas após reinicialização;
 - [x] contexto limitado às mensagens recentes e às informações permitidas pela SPEC;

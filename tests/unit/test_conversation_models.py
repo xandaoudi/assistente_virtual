@@ -1,11 +1,19 @@
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Text
+from sqlalchemy import JSON, CheckConstraint, ForeignKeyConstraint, Integer, Text
 
 from app.database import Base
-from app.models import INTERNAL_USER_ID, Conversation, Message, MessageRole, User
+from app.models import (
+    INTERNAL_USER_ID,
+    Conversation,
+    Message,
+    MessageRole,
+    ToolCall,
+    ToolCallStatus,
+    User,
+)
 
 
 def test_conversation_models_are_registered_in_metadata() -> None:
-    assert {"users", "conversations", "messages"}.issubset(Base.metadata.tables)
+    assert {"users", "conversations", "messages", "tool_calls"}.issubset(Base.metadata.tables)
 
 
 def test_internal_user_identifier_is_deterministic() -> None:
@@ -49,6 +57,35 @@ def test_models_store_timestamps_with_timezone() -> None:
         Conversation.__table__.c.created_at,
         Conversation.__table__.c.updated_at,
         Message.__table__.c.created_at,
+        ToolCall.__table__.c.created_at,
     ]
 
     assert all(column.type.timezone is True for column in timestamp_columns)
+
+
+def test_tool_call_model_defines_auditable_fields_foreign_keys_and_indexes() -> None:
+    foreign_keys = [
+        constraint
+        for constraint in ToolCall.__table__.constraints
+        if isinstance(constraint, ForeignKeyConstraint)
+    ]
+
+    assert {foreign_key.elements[0].target_fullname for foreign_key in foreign_keys} == {
+        "users.id",
+        "conversations.id",
+    }
+    assert {status.value for status in ToolCallStatus} == {
+        "attempted",
+        "success",
+        "error",
+        "rejected",
+        "pending_confirmation",
+    }
+    assert ToolCall.__table__.c.user_id.index is True
+    assert ToolCall.__table__.c.conversation_id.index is True
+    assert ToolCall.__table__.c.tool_name.index is True
+    assert ToolCall.__table__.c.request_id.index is True
+    assert isinstance(ToolCall.__table__.c.arguments.type, JSON)
+    assert isinstance(ToolCall.__table__.c.result.type, JSON)
+    assert isinstance(ToolCall.__table__.c.duration_ms.type, Integer)
+    assert ToolCall.__table__.c.failure_classification.nullable is True

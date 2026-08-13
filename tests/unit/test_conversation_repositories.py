@@ -1,16 +1,26 @@
+import json
 from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.models import INTERNAL_USER_ID, Conversation, Message, MessageRole, User
+from app.models import (
+    INTERNAL_USER_ID,
+    Conversation,
+    Message,
+    MessageRole,
+    ToolCallStatus,
+    User,
+)
 from app.repositories import (
     ConversationNotFoundError,
     ConversationRepository,
     MessageRepository,
     RepositoryError,
+    ToolCallRepository,
     UserRepository,
+    sanitize_audit_payload,
 )
 
 
@@ -117,3 +127,109 @@ def test_repository_commit_rolls_back_when_persistence_fails() -> None:
         repository.commit()
 
     session.rollback.assert_called_once_with()
+
+
+def test_tool_call_repository_sanitizes_payloads_and_persists_auditable_status() -> None:
+    session = MagicMock()
+    user_id = uuid4()
+    conversation_id = uuid4()
+    repository = ToolCallRepository(session)
+
+    tool_call = repository.create(
+        user_id=user_id,
+        conversation_id=conversation_id,
+        tool_name="create_transaction",
+        arguments={
+            "amount": "85.00",
+            "api_key": "must-not-persist",
+            "nested": {"access_token": "must-not-persist", "category": "alimentacao"},
+        },
+        status=ToolCallStatus.SUCCESS,
+        result={"data": {"transaction_id": "transaction-1"}, "prompt": "must-not-persist"},
+        duration_ms=15,
+        request_id="request-id",
+        failure_classification="permanent",
+    )
+
+    assert tool_call.user_id == user_id
+    assert tool_call.conversation_id == conversation_id
+    assert tool_call.status is ToolCallStatus.SUCCESS
+    assert tool_call.duration_ms == 15
+    assert tool_call.request_id == "request-id"
+    assert tool_call.failure_classification == "permanent"
+    assert tool_call.arguments == {"amount": "85.00", "nested": {"category": "alimentacao"}}
+    assert tool_call.result == {"data": {"transaction_id": "transaction-1"}}
+    assert "must-not-persist" not in json.dumps(
+        {"arguments": tool_call.arguments, "result": tool_call.result}
+    )
+    session.add.assert_called_once_with(tool_call)
+    session.flush.assert_called_once_with()
+
+
+@pytest.mark.parametrize("status", list(ToolCallStatus))
+def test_tool_call_repository_supports_every_audit_status(status: ToolCallStatus) -> None:
+    repository = ToolCallRepository(MagicMock())
+
+    tool_call = repository.create(
+        user_id=uuid4(),
+        conversation_id=uuid4(),
+        tool_name="list_transactions",
+        arguments={"start_datetime": "2026-08-01T00:00:00-03:00"},
+        status=status,
+    )
+
+    assert tool_call.status is status
+
+
+def test_tool_call_repository_lists_records_in_a_stable_order_and_rejects_negative_duration() -> (
+    None
+):
+    session = MagicMock()
+    records = MagicMock()
+    records.all.return_value = []
+    session.scalars.return_value = records
+    repository = ToolCallRepository(session)
+
+    assert repository.list_for_conversation(uuid4()) == []
+    statement = session.scalars.call_args.args[0]
+    assert "tool_calls.conversation_id" in str(statement)
+    assert "ORDER BY tool_calls.created_at ASC, tool_calls.id ASC" in str(statement)
+    with pytest.raises(ValueError, match="não pode ser negativa"):
+        repository.create(
+            user_id=uuid4(),
+            conversation_id=uuid4(),
+            tool_name="list_transactions",
+            arguments={},
+            status=ToolCallStatus.ATTEMPTED,
+            duration_ms=-1,
+        )
+
+
+@pytest.mark.parametrize("failure_classification", ["invalid", "", "unknown"])
+def test_tool_call_repository_rejects_invalid_observability_metadata(
+    failure_classification: str,
+) -> None:
+    repository = ToolCallRepository(MagicMock())
+
+    with pytest.raises(ValueError):
+        repository.create(
+            user_id=uuid4(),
+            conversation_id=uuid4(),
+            tool_name="list_transactions",
+            arguments={},
+            status=ToolCallStatus.ATTEMPTED,
+            request_id="request-id",
+            failure_classification=failure_classification,
+        )
+
+
+def test_audit_payload_sanitizer_removes_sensitive_values_recursively() -> None:
+    payload = {
+        "password": "must-not-persist",
+        "details": [{"refresh_token": "must-not-persist", "value": 1}],
+        "safe": True,
+    }
+
+    sanitized = sanitize_audit_payload(payload)
+
+    assert sanitized == {"details": [{"value": 1}], "safe": True}

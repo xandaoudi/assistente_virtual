@@ -17,8 +17,9 @@ from app.dependencies import get_assistant_service
 from app.llm.base import LLMError, LLMRateLimitError, LLMTimeoutError, LLMUnavailableError
 from app.llm.router import close_llm_provider, get_llm_provider
 from app.repositories import ConversationNotFoundError, RepositoryError
-from app.schemas.chat import ChatRequest, ChatResponse
+from app.schemas.chat import ChatConfirmationResponse, ChatRequest, ChatResponse
 from app.schemas.health import HealthResponse
+from app.tools import ToolConfirmationError, ToolExecutionRejectedError, ToolPolicyError
 
 APP_NAME = "Assistente Virtual Pessoal"
 APP_VERSION = "0.1.0"
@@ -57,9 +58,11 @@ def create_app() -> FastAPI:
         "/api/v1/chat",
         chat,
         methods=["POST"],
-        response_model=ChatResponse,
+        response_model=ChatResponse | ChatConfirmationResponse,
         responses={
             404: {"description": "Conversa não encontrada."},
+            409: {"description": "Confirmação inválida ou indisponível."},
+            422: {"description": "Solicitação de ferramenta inválida."},
             429: {"description": "Limite do provider excedido."},
             502: {"description": "Falha ao comunicar com o provider."},
             503: {"description": "Provider indisponível."},
@@ -76,6 +79,9 @@ def create_app() -> FastAPI:
     application.add_exception_handler(LLMTimeoutError, llm_timeout_error_handler)
     application.add_exception_handler(LLMUnavailableError, llm_unavailable_error_handler)
     application.add_exception_handler(LLMError, llm_error_handler)
+    application.add_exception_handler(ToolConfirmationError, tool_confirmation_error_handler)
+    application.add_exception_handler(ToolPolicyError, tool_policy_error_handler)
+    application.add_exception_handler(ToolExecutionRejectedError, tool_execution_error_handler)
     application.add_exception_handler(RepositoryError, internal_error_handler)
     application.add_exception_handler(Exception, internal_error_handler)
     return application
@@ -94,7 +100,7 @@ async def chat(
     request: Request,
     payload: ChatRequest,
     assistant_service: Annotated[AssistantService, Depends(get_assistant_service)],
-) -> ChatResponse:
+) -> ChatResponse | ChatConfirmationResponse:
     if len(payload.message) > get_settings().chat_message_max_length:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -105,7 +111,16 @@ async def chat(
         message=payload.message,
         conversation_id=payload.conversation_id,
         request_id=request.state.request_id,
+        confirmation_id=payload.confirmation_id,
     )
+    if result.status == "pending_confirmation":
+        if result.confirmation_id is None:
+            raise RuntimeError("A resposta de confirmação não possui identificador.")
+        return ChatConfirmationResponse(
+            conversation_id=result.conversation_id,
+            confirmation_id=result.confirmation_id,
+            response=result.response,
+        )
     return ChatResponse(conversation_id=result.conversation_id, response=result.response)
 
 
@@ -158,6 +173,27 @@ async def llm_unavailable_error_handler(_: Request, __: LLMUnavailableError) -> 
 async def llm_error_handler(_: Request, __: LLMError) -> JSONResponse:
     return error_response(
         status.HTTP_502_BAD_GATEWAY, "Não foi possível obter uma resposta do provider."
+    )
+
+
+async def tool_confirmation_error_handler(
+    _: Request,
+    __: ToolConfirmationError,
+) -> JSONResponse:
+    return error_response(status.HTTP_409_CONFLICT, "A confirmação é inválida ou indisponível.")
+
+
+async def tool_policy_error_handler(_: Request, __: ToolPolicyError) -> JSONResponse:
+    return error_response(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "A solicitação de ferramenta não é válida.",
+    )
+
+
+async def tool_execution_error_handler(_: Request, __: ToolExecutionRejectedError) -> JSONResponse:
+    return error_response(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "A ferramenta solicitada não está disponível.",
     )
 
 

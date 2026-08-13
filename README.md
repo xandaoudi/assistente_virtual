@@ -2,10 +2,10 @@
 
 ## Estado atual
 
-O projeto entrega a Sprint 2 do MVP: API FastAPI, PostgreSQL, migrations,
-conversas persistidas e integração substituível com Gemini. O endpoint interno
-`POST /api/v1/chat` permite iniciar e continuar conversas; ferramentas, agenda,
-lembretes, contas, finanças e Telegram permanecem fora do escopo.
+O projeto entrega a Sprint 3 do MVP: API FastAPI, PostgreSQL, migrations,
+conversas persistidas, integração substituível com Gemini e infraestrutura de
+tool calling seguro. O endpoint interno `POST /api/v1/chat` permite iniciar e
+continuar conversas, solicitar confirmações e executar apenas tools autorizadas.
 
 O ponto de entrada da API é `app.main:app`.
 
@@ -172,9 +172,48 @@ um UUID válido, a API cria um novo identificador de correlação.
 | Limite do provider | 429 |
 | Falha de comunicação com o provider | 502 ou 503 |
 | Timeout do provider | 504 |
+| Confirmação inválida ou indisponível | 409 |
+| Solicitação de tool inválida ou indisponível | 422 |
 
 As respostas de erro são intencionalmente genéricas. Consulte os logs da API
 usando o `X-Request-ID` para diagnóstico.
+
+## Tool calling seguro
+
+A LLM apenas pode solicitar tools declaradas pelo backend. Antes da execução,
+o sistema valida o nome, os argumentos e o contexto da conversa. Cada
+requisição permite no máximo uma execução de tool; não há retry automático de
+operações com efeito persistente.
+
+As operações ambíguas `cancel_appointment`, `cancel_reminder` e
+`mark_bill_as_paid` ficam pendentes. Para confirmá-las, envie `confirmar` ou
+`confirmo` junto com o `conversation_id` e o `confirmation_id` recebidos:
+
+```json
+{
+  "message": "confirmo",
+  "conversation_id": "identificador-da-conversa",
+  "confirmation_id": "identificador-da-confirmacao"
+}
+```
+
+Somente as doze tools da allowlist da SPEC são declaradas ao provider:
+`create_appointment`, `list_appointments`, `cancel_appointment`,
+`create_reminder`, `list_reminders`, `cancel_reminder`, `create_bill`,
+`list_bills`, `mark_bill_as_paid`, `create_transaction`, `list_transactions` e
+`financial_summary`. Shell, SQL arbitrário, PIX, transferência, pagamento
+bancário e compras não são expostos nem executáveis.
+
+As tools de domínio ainda não possuem regras de negócio ou persistência nesta
+sprint. Agenda, lembretes, contas e finanças serão implementados nas Sprints 4
+a 7; por enquanto, uma chamada autorizada sem handler recebe uma resposta
+controlada de indisponibilidade.
+
+Toda tentativa gera audit log com usuário interno, conversa, tool, status,
+duração, classificação de falha e `request_id`. Os logs e as respostas HTTP não
+incluem argumentos completos, resultados integrais, prompts, chaves, tokens ou
+senhas. As métricas em processo contabilizam chamadas, recusas, confirmações
+pendentes, falhas e duração acumulada.
 
 ## Migrations
 
@@ -234,10 +273,11 @@ testes locais ou pipelines sem cofre de segredos.
 | Falha no banco de testes | Confirme `TEST_DATABASE_URL` e a porta `55432` da stack de teste. |
 | Erro de módulo Python | Ative `.venv` e reinstale com `python -m pip install -e ".[dev]"`. |
 
-## Fora do escopo da Sprint 2
+## Fora do escopo atual
 
-- tool calling e execução de ações;
-- agenda, lembretes, contas e finanças;
+- regras de negócio e persistência de agenda, lembretes, contas e finanças;
 - Telegram e integrações externas além do Gemini;
 - autenticação de usuários finais e interface gráfica;
-- retries automáticos para chamadas LLM.
+- PIX, transferência, pagamento bancário, compras, shell, SQL arbitrário,
+  pesquisa web, code execution e tools nativas do Gemini;
+- retries automáticos para tools com efeito persistente.

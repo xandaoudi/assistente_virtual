@@ -33,7 +33,7 @@ def test_migrations_apply_idempotently_to_postgresql(monkeypatch: pytest.MonkeyP
         engine = create_engine(database_url)
         with engine.connect() as connection:
             migration_context = MigrationContext.configure(connection)
-            assert migration_context.get_current_revision() == "20260812_01"
+            assert migration_context.get_current_revision() == "20260813_01"
         engine.dispose()
     finally:
         dispose_engine()

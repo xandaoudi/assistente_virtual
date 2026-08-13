@@ -42,8 +42,10 @@ def test_db_session_closes_after_success(monkeypatch: pytest.MonkeyPatch) -> Non
     dependency = database.get_db_session()
 
     assert next(dependency) is session
-    dependency.close()
+    with pytest.raises(StopIteration):
+        next(dependency)
 
+    session.commit.assert_called_once_with()
     session.rollback.assert_not_called()
     session.close.assert_called_once_with()
 

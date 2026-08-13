@@ -2,11 +2,11 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 from app.config import get_settings
-from app.database import Base
+from app.models import User
 
 config = context.config
 
-target_metadata = Base.metadata
+target_metadata = User.metadata
 
 
 def get_database_url() -> str:

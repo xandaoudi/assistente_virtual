@@ -2,22 +2,22 @@
 
 ## Estado atual
 
-Este repositório contém a fundação técnica da Sprint 1: FastAPI, PostgreSQL,
-SQLAlchemy, Alembic, health check, testes e arquivos de Docker. Os módulos de
-conversa, LLM, agenda, lembretes, contas e finanças ainda não foram implementados.
+O projeto entrega a Sprint 2 do MVP: API FastAPI, PostgreSQL, migrations,
+conversas persistidas e integração substituível com Gemini. O endpoint interno
+`POST /api/v1/chat` permite iniciar e continuar conversas; ferramentas, agenda,
+lembretes, contas, finanças e Telegram permanecem fora do escopo.
 
 O ponto de entrada da API é `app.main:app`.
 
 ## Pré-requisitos
 
-- Python 3.12 ou superior para desenvolvimento local;
-- Docker Engine ou Docker Desktop com Docker Compose para executar a stack;
-- acesso à rede apenas na primeira instalação das dependências Python ou build
-  da imagem Docker.
+- Python 3.12 ou superior;
+- Docker Engine ou Docker Desktop com Docker Compose;
+- uma chave do Gemini somente para usar o chat real ou o teste opt-in.
 
 ## Configuração
 
-Crie o arquivo local de configuração a partir do exemplo:
+Crie o arquivo local de configuração:
 
 ```powershell
 Copy-Item .env.example .env
@@ -29,25 +29,36 @@ No Linux ou macOS:
 cp .env.example .env
 ```
 
-O arquivo `.env` não é versionado. Os valores em `.env.example` são somente
-exemplos de desenvolvimento; substitua `POSTGRES_PASSWORD` antes de utilizar
-qualquer ambiente que não seja local.
+Para habilitar o Gemini, preencha no `.env` valores próprios:
 
-No Docker Compose, a API usa automaticamente o host `db` para alcançar o
-PostgreSQL. O banco não publica porta no host. Para executar a API diretamente
-fora do Docker, defina `DATABASE_URL` para um PostgreSQL acessível a partir da
-máquina local.
+```text
+LLM_PROVIDER=gemini
+LLM_MODEL=nome_do_modelo_gemini
+LLM_API_KEY=sua_chave_do_gemini
+LLM_TIMEOUT_SECONDS=30
+CONVERSATION_CONTEXT_MESSAGE_LIMIT=20
+CHAT_MESSAGE_MAX_LENGTH=4000
+```
+
+`LLM_MODEL` e `LLM_API_KEY` são obrigatórios quando `LLM_PROVIDER=gemini`.
+O timeout aceita valores maiores que 0 e até 120 segundos, o histórico aceita de 1 a 100
+mensagens e o tamanho de mensagem aceita de 1 a 10.000 caracteres.
+
+Não versione o `.env`, não envie a chave por mensagens, não a inclua em logs e
+não a use em ambientes compartilhados. Para executar somente o health check,
+deixe as variáveis `LLM_*` vazias.
 
 ## Desenvolvimento local
 
-Todas as dependências Python devem ficar no ambiente virtual `.venv`; não
-instale pacotes globalmente.
+Todas as dependências Python ficam no `.venv`; não instale pacotes globalmente.
 
-Crie e ative o ambiente no Windows PowerShell:
+No Windows PowerShell:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
 ```
 
 No Linux ou macOS:
@@ -55,136 +66,144 @@ No Linux ou macOS:
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-```
-
-Com o ambiente ativado, instale o projeto e as dependências de desenvolvimento:
-
-```bash
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
-Para iniciar a API fora do Docker, configure uma `DATABASE_URL` válida e use:
+Para reinstalar as dependências no mesmo ambiente virtual:
 
 ```bash
+python -m pip install --upgrade --force-reinstall -e ".[dev]"
+```
+
+Com uma `DATABASE_URL` acessível, aplique as migrations e inicie a API:
+
+```bash
+python -m alembic upgrade head
 python -m uvicorn app.main:app --reload
 ```
 
-## Executar com Docker Compose
+## Docker Compose
 
-Com Docker disponível, inicie a stack completa:
+Com o `.env` configurado, inicie banco, migrations e API:
 
 ```bash
 docker compose up --build
 ```
 
-Para executar em segundo plano:
+Para execução em segundo plano:
 
 ```bash
 docker compose up -d --build
-```
-
-O Compose inicia os serviços nesta ordem:
-
-```text
-PostgreSQL saudável → migrations aplicadas → API disponível
-```
-
-Verifique o estado dos serviços:
-
-```bash
 docker compose ps
 ```
 
-A API fica disponível em `http://localhost:8000`.
+A API fica em `http://localhost:8000`, a documentação em
+`http://localhost:8000/docs` e o OpenAPI em `http://localhost:8000/openapi.json`.
+O PostgreSQL não publica porta no host na stack principal.
+
+Verifique a API:
 
 ```powershell
 Invoke-RestMethod http://localhost:8000/health
 ```
 
-No Linux ou macOS:
-
-```bash
-curl http://localhost:8000/health
-```
-
-Com banco disponível, a resposta esperada é:
-
-```json
-{
-  "status": "ok"
-}
-```
-
-A documentação interativa está em `http://localhost:8000/docs` e o contrato
-OpenAPI em `http://localhost:8000/openapi.json`.
-
-Para acompanhar logs:
+Para acompanhar diagnósticos sem expor conteúdo conversacional:
 
 ```bash
 docker compose logs -f api
-docker compose logs -f migrate
-docker compose logs -f db
 ```
 
-Para encerrar os containers sem remover os dados persistidos:
+Os logs de chamada à LLM incluem identificação da requisição, latência,
+provider, modelo, uso de tokens e classificação de falha. Eles não incluem a
+chave, cabeçalhos de autenticação, prompt ou texto integral das mensagens.
+
+Para encerrar os containers preservando as conversas:
 
 ```bash
 docker compose down
 ```
 
-Os dados do PostgreSQL ficam no volume nomeado `postgres_data` e sobrevivem a
-reinicializações normais dos containers.
+O volume `postgres_data` preserva o banco entre reinicializações normais.
+
+## Chat interno
+
+Com Gemini configurado e a stack disponível, envie a primeira mensagem:
+
+```powershell
+$chat = Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Headers @{ "X-Request-ID" = [guid]::NewGuid().ToString() } `
+  -Body '{"message":"Olá, quem é você?"}'
+$chat
+```
+
+Resposta esperada:
+
+```json
+{
+  "conversation_id": "identificador-da-conversa",
+  "response": "Resposta gerada pelo assistente."
+}
+```
+
+Para continuar a mesma conversa, reutilize o identificador recebido:
+
+```powershell
+$body = @{
+  message = "Pode resumir sua resposta?"
+  conversation_id = $chat.conversation_id
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Body $body
+```
+
+O cabeçalho `X-Request-ID` é devolvido na resposta. Se ele não for enviado com
+um UUID válido, a API cria um novo identificador de correlação.
+
+| Situação | Resposta HTTP |
+| --- | --- |
+| Mensagem inválida ou maior que o limite | 422 |
+| Conversa inexistente | 404 |
+| Limite do provider | 429 |
+| Falha de comunicação com o provider | 502 ou 503 |
+| Timeout do provider | 504 |
+
+As respostas de erro são intencionalmente genéricas. Consulte os logs da API
+usando o `X-Request-ID` para diagnóstico.
 
 ## Migrations
 
-O serviço `migrate` aplica `alembic upgrade head` antes de a API iniciar.
-
-Para criar uma migration durante o desenvolvimento local, com uma
-`DATABASE_URL` válida:
+O serviço `migrate` executa `python -m alembic upgrade head` antes de a API no
+Compose ficar disponível. Localmente, use:
 
 ```bash
 python -m alembic revision --autogenerate -m "descricao_da_migration"
-```
-
-Para aplicar, consultar ou reverter migrations:
-
-```bash
 python -m alembic upgrade head
 python -m alembic current
 python -m alembic downgrade -1
 ```
 
-Com a stack já em execução, execute novamente as migrations pelo container:
-
-```bash
-docker compose run --rm migrate
-```
-
 ## Testes e qualidade
 
-Execute todos os testes:
+Todos os comandos Python devem usar o `.venv` ativado e `python -m`.
 
 ```bash
 python -m pytest
-```
-
-Execute somente os testes unitários:
-
-```bash
 python -m pytest tests/unit
+python -m ruff check .
+python -m ruff format --check .
 ```
 
-Os testes de integração exigem um PostgreSQL de testes dedicado em
-`TEST_DATABASE_URL`:
+A suíte padrão não acessa a API Gemini, não precisa de chave, rede ou cota. Os
+testes de integração usam um PostgreSQL isolado quando `TEST_DATABASE_URL` está
+definida; sem essa variável, eles são ignorados.
 
-```powershell
-$env:TEST_DATABASE_URL = "postgresql+psycopg://usuario:senha@host:5432/banco_de_testes"
-python -m pytest tests/integration
-```
-
-Com Docker, crie uma stack isolada de testes que publica somente o banco de
-testes na porta `55432`:
+Para iniciar o banco de testes com Docker no Windows PowerShell:
 
 ```powershell
 docker compose -p assistente_virtual_test -f docker-compose.yml -f docker-compose.test.yml up -d --build
@@ -193,30 +212,32 @@ python -m pytest tests/integration
 docker compose -p assistente_virtual_test -f docker-compose.yml -f docker-compose.test.yml down
 ```
 
-Execute as verificações estáticas:
+O teste real do Gemini é separado e nunca é executado por padrão. Execute-o
+somente em ambiente controlado, com uma chave temporária ou restrita:
 
-```bash
-python -m ruff check .
-python -m ruff format --check .
+```powershell
+$env:RUN_GEMINI_LIVE_TEST = "1"
+python -m pytest -m gemini_live
 ```
+
+Remova essas variáveis ao terminar a validação. Não use a chave de produção em
+testes locais ou pipelines sem cofre de segredos.
 
 ## Problemas comuns
 
 | Problema | Verificação |
 | --- | --- |
-| Docker não inicia | Confirme que Docker Desktop ou Docker Engine está em execução com `docker version`. |
-| API não inicia | Verifique se `DATABASE_URL` está definida e se o valor tem formato PostgreSQL válido. |
-| API não fica saudável | Consulte `docker compose logs db`, depois `docker compose logs migrate` e `docker compose logs api`. |
-| Falha ao conectar ao banco fora do Docker | O host `db` só existe dentro da rede Compose; use um host acessível localmente. |
-| Migrations não aplicam | Confirme que o banco está saudável e execute `docker compose run --rm migrate`. |
-| Integrações são ignoradas | Defina `TEST_DATABASE_URL` apontando para um PostgreSQL de testes isolado. |
+| API não inicia | Confirme `DATABASE_URL`; com Gemini ativo, confirme `LLM_MODEL` e `LLM_API_KEY`. |
+| Chat retorna 502 ou 503 | Confira conectividade, configuração do Gemini e `docker compose logs -f api`. |
+| Chat retorna 504 | Aumente `LLM_TIMEOUT_SECONDS` dentro do limite de 120 segundos ou tente novamente. |
+| API não fica saudável | Consulte os logs de `db`, `migrate` e `api`. |
+| Falha no banco de testes | Confirme `TEST_DATABASE_URL` e a porta `55432` da stack de teste. |
 | Erro de módulo Python | Ative `.venv` e reinstale com `python -m pip install -e ".[dev]"`. |
 
-## Segurança e limites atuais
+## Fora do escopo da Sprint 2
 
-- O PostgreSQL não expõe porta pública por padrão;
-- `.env`, `.venv` e credenciais não entram no Git ou na imagem Docker;
-- a imagem da API usa um usuário sem privilégios de root;
-- o health check não expõe detalhes de conexão;
-- Telegram, LLM, agenda, lembretes, contas e finanças permanecem fora do escopo
-  desta Sprint 1.
+- tool calling e execução de ações;
+- agenda, lembretes, contas e finanças;
+- Telegram e integrações externas além do Gemini;
+- autenticação de usuários finais e interface gráfica;
+- retries automáticos para chamadas LLM.

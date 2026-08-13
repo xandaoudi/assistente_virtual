@@ -1,6 +1,10 @@
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+import app.config as config
+import app.main as main
 from app.config import ConfigurationError, get_settings
 from app.main import APP_NAME, APP_VERSION, create_app
 
@@ -8,7 +12,9 @@ VALID_DATABASE_URL = "postgresql+psycopg://app:password@localhost:5432/assistent
 
 
 @pytest.fixture(autouse=True)
-def clear_settings_cache() -> None:
+def clear_settings_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings_class = config.Settings
+    monkeypatch.setattr(config, "Settings", lambda: settings_class(_env_file=None))
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -53,3 +59,22 @@ async def test_startup_rejects_missing_required_configuration(
     with pytest.raises(ConfigurationError, match="Defina DATABASE_URL"):
         async with application.router.lifespan_context(application):
             pass
+
+
+async def test_lifespan_initializes_and_closes_a_configured_llm_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", VALID_DATABASE_URL)
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_MODEL", "gemini-test")
+    monkeypatch.setenv("LLM_API_KEY", "test-api-key")
+    get_llm_provider = MagicMock(return_value=object())
+    close_llm_provider = AsyncMock()
+    monkeypatch.setattr(main, "get_llm_provider", get_llm_provider)
+    monkeypatch.setattr(main, "close_llm_provider", close_llm_provider)
+    application = create_app()
+
+    async with application.router.lifespan_context(application):
+        get_llm_provider.assert_called_once_with()
+
+    close_llm_provider.assert_awaited_once_with()

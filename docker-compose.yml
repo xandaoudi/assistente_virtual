@@ -38,6 +38,12 @@ services:
       TIMEZONE: ${TIMEZONE:-America/Sao_Paulo}
       DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-assistente_virtual}"
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-30}
+      CONVERSATION_CONTEXT_MESSAGE_LIMIT: ${CONVERSATION_CONTEXT_MESSAGE_LIMIT:-20}
+      CHAT_MESSAGE_MAX_LENGTH: ${CHAT_MESSAGE_MAX_LENGTH:-4000}
     depends_on:
       migrate:
         condition: service_completed_successfully

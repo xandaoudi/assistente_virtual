@@ -44,6 +44,7 @@ def get_db_session() -> Generator[Session, None, None]:
     session = get_session_factory()()
     try:
         yield session
+        session.commit()
     except Exception:
         session.rollback()
         raise

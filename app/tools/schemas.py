@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.finance import FINANCIAL_CATEGORIES, TRANSACTION_TYPES
 
 APPOINTMENT_TIMEZONE = ZoneInfo("America/Sao_Paulo")
+REMINDER_TIMEZONE = ZoneInfo("America/Sao_Paulo")
 
 
 class AppointmentSchema(BaseModel):
@@ -117,30 +118,91 @@ class AppointmentListResult(BaseModel):
     items: list[AppointmentData]
 
 
-class ReminderData(BaseModel):
-    reminder_id: str = Field(min_length=1)
-    title: str = Field(min_length=1)
+class ReminderSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("title", "reminder_id", "content", mode="before", check_fields=False)
+    @classmethod
+    def normalize_required_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.strip()
+        if not value:
+            raise ValueError("O campo de texto não pode estar vazio.")
+        return value
+
+    @field_validator("description", mode="before", check_fields=False)
+    @classmethod
+    def normalize_optional_text(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            value = value.strip()
+        if not value:
+            raise ValueError("O campo de texto não pode estar vazio.")
+        return value
+
+    @field_validator("scheduled_at", mode="after", check_fields=False)
+    @classmethod
+    def normalize_scheduled_at(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("A data deve incluir timezone.")
+        return value.astimezone(REMINDER_TIMEZONE)
+
+
+class ReminderData(ReminderSchema):
+    reminder_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=255)
     scheduled_at: datetime
     status: Literal["pending", "sent", "cancelled"]
 
 
-class CreateReminderArguments(BaseModel):
-    title: str = Field(min_length=1)
+class CreateReminderArguments(ReminderSchema):
+    title: str = Field(min_length=1, max_length=255)
     scheduled_at: datetime
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=4000)
 
 
-class ListRemindersArguments(BaseModel):
+class ListRemindersArguments(ReminderSchema):
     start_datetime: datetime
     end_datetime: datetime | None = None
 
+    @field_validator("start_datetime", "end_datetime", mode="after")
+    @classmethod
+    def normalize_datetime_range_value(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("A data deve incluir timezone.")
+        return value.astimezone(REMINDER_TIMEZONE)
 
-class CancelReminderArguments(BaseModel):
-    reminder_id: str = Field(min_length=1)
+    @model_validator(mode="after")
+    def validate_datetime_range(self) -> "ListRemindersArguments":
+        if self.end_datetime is not None and self.end_datetime <= self.start_datetime:
+            raise ValueError("A data final deve ser posterior à data inicial.")
+        return self
 
 
-class ReminderListResult(BaseModel):
+class CancelReminderArguments(ReminderSchema):
+    reminder_id: str = Field(min_length=1, max_length=64)
+
+
+class ReminderListResult(ReminderSchema):
     items: list[ReminderData]
+
+
+class DueReminder(ReminderSchema):
+    reminder_id: UUID
+    user_id: UUID
+    title: str = Field(min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=4000)
+    scheduled_at: datetime
+    status: Literal["pending"]
+
+
+class ReminderNotification(ReminderSchema):
+    reminder_id: UUID
+    user_id: UUID
+    content: str = Field(min_length=1, max_length=4000)
 
 
 class BillData(BaseModel):

@@ -78,3 +78,17 @@ async def test_lifespan_initializes_and_closes_a_configured_llm_provider(
         get_llm_provider.assert_called_once_with()
 
     close_llm_provider.assert_awaited_once_with()
+
+
+async def test_lifespan_starts_and_stops_the_reminder_scheduler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", VALID_DATABASE_URL)
+    scheduler = MagicMock()
+    monkeypatch.setattr(main, "create_reminder_scheduler", MagicMock(return_value=scheduler))
+    application = create_app()
+
+    async with application.router.lifespan_context(application):
+        scheduler.start.assert_called_once_with()
+
+    scheduler.shutdown.assert_called_once_with()

@@ -13,6 +13,7 @@ from app.database import Base
 
 if TYPE_CHECKING:
     from app.models.appointments import Appointment
+    from app.models.reminders import Reminder
     from app.models.transactions import Transaction
 
 INTERNAL_USER_ID = uuid5(NAMESPACE_URL, "assistente-virtual:internal-user")
@@ -56,6 +57,9 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
     appointments: Mapped[list[Appointment]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
+    reminders: Mapped[list[Reminder]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
 

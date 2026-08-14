@@ -2,10 +2,11 @@
 
 ## Estado atual
 
-O projeto entrega a Sprint 5 do MVP: API FastAPI, PostgreSQL, migrations,
+O projeto entrega a Sprint 6 do MVP: API FastAPI, PostgreSQL, migrations,
 conversas persistidas, integração substituível com Gemini, tool calling seguro,
-registro financeiro e agenda. O endpoint interno `POST /api/v1/chat` permite
-iniciar e continuar conversas e executar apenas tools autorizadas.
+registro financeiro, agenda e lembretes persistentes. O endpoint interno
+`POST /api/v1/chat` permite iniciar e continuar conversas e executar apenas
+tools autorizadas.
 
 O ponto de entrada da API é `app.main:app`.
 
@@ -186,11 +187,12 @@ o sistema valida o nome, os argumentos e o contexto da conversa. Cada
 requisição permite no máximo uma execução de tool; não há retry automático de
 operações com efeito persistente.
 
-As operações ambíguas `cancel_appointment`, `cancel_reminder` e
-`mark_bill_as_paid` ficam pendentes. Para confirmá-las, envie `confirmar` ou
-`confirmo` junto com o `conversation_id` e o `confirmation_id` recebidos. Um
-cancelamento de agenda com mais de um candidato exige também um
-`selected_appointment_id` retornado em `options`.
+As operações ambíguas `cancel_appointment` e `mark_bill_as_paid` ficam
+pendentes. Para confirmá-las, envie `confirmar` ou `confirmo` junto com o
+`conversation_id` e o `confirmation_id` recebidos. Um cancelamento de agenda
+com mais de um candidato exige também um `selected_appointment_id` retornado em
+`options`. `cancel_reminder` permanece declarado na allowlist, mas não possui
+handler nesta sprint e retorna uma indisponibilidade controlada.
 
 ```json
 {
@@ -207,10 +209,11 @@ Somente as doze tools da allowlist da SPEC são declaradas ao provider:
 `financial_summary`. Shell, SQL arbitrário, PIX, transferência, pagamento
 bancário e compras não são expostos nem executáveis.
 
-Nesta Sprint 5, `create_appointment`, `list_appointments` e
-`cancel_appointment`, além das três tools financeiras, possuem handler e
-persistência. Lembretes e contas continuam indisponíveis; uma chamada autorizada
-sem handler recebe uma resposta controlada de indisponibilidade.
+`create_appointment`, `list_appointments`, `cancel_appointment`,
+`create_reminder`, `list_reminders` e as três tools financeiras possuem handler
+e persistência. `cancel_reminder` e as tools de contas continuam sem handler;
+uma chamada autorizada sem handler recebe uma resposta controlada de
+indisponibilidade.
 
 Toda tentativa gera audit log com usuário interno, conversa, tool, status,
 duração, classificação de falha e `request_id`. Os logs e as respostas HTTP não
@@ -273,9 +276,9 @@ Invoke-RestMethod -Method Post `
 ```
 
 Uma seleção inválida, expirada ou pertencente a outra conversa ou usuário retorna
-erro seguro sem cancelar nenhum compromisso. A API não cria lembretes, não oferece
-recorrência e não integra Google Calendar, Outlook Calendar ou qualquer calendário
-externo nesta sprint.
+erro seguro sem cancelar nenhum compromisso. A agenda não oferece recorrência e
+não integra Google Calendar, Outlook Calendar ou qualquer calendário externo
+nesta sprint.
 
 ## Finanças pelo chat interno
 
@@ -327,6 +330,97 @@ O escopo financeiro atual é registrar receitas e despesas, listar transações 
 calcular resumos no backend. PIX, transferências, pagamentos bancários, boletos,
 compras e Open Finance permanecem indisponíveis. Não há movimentação de dinheiro
 nem integração bancária por esta API.
+
+## Lembretes: operação e segurança
+
+Lembretes são criados e consultados pelo mesmo endpoint interno
+`POST /api/v1/chat`; não existe endpoint público para gravá-los diretamente.
+As mensagens abaixo são exemplos de intenção para um provider configurado. A
+validação local do domínio não depende de Gemini, Telegram nem rede externa:
+use a suíte com provider e adapter fake ao final desta seção.
+
+```powershell
+$headers = @{ "X-Request-ID" = [guid]::NewGuid().ToString() }
+
+$created = Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Headers $headers `
+  -Body '{"message":"Crie um lembrete para ligar para João em 20 de agosto de 2026 às 8h."}'
+
+$conversationId = $created.conversation_id
+
+Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Headers $headers `
+  -Body (@{ message = "Liste meus lembretes entre 20 e 27 de agosto de 2026."; conversation_id = $conversationId } | ConvertTo-Json)
+```
+
+As datas recebidas pelas tools precisam ter timezone e são normalizadas para
+`America/Sao_Paulo`; datas relativas ou sem offset não chegam ao domínio. O
+título é obrigatório, a descrição é opcional, e a listagem exige um intervalo
+cronológico. Cada lembrete pertence ao usuário do contexto validado e tem um dos
+estados `pending`, `sent` ou `cancelled`.
+
+O PostgreSQL é a fonte de verdade para agendamento, estado e `sent_at`. Por isso,
+um lembrete `pending` continua disponível depois de reiniciar a API ou o
+scheduler. A cada execução, o worker busca somente itens `pending` com
+`scheduled_at <= now`, bloqueia os registros para evitar processamento concorrente
+e marca o item como `sent` apenas depois de a porta de entrega confirmar sucesso.
+Falhas, inclusive transitórias, mantêm o lembrete pendente. O `reminder_id` é a
+chave de idempotência da entrega, e uma transição já concluída não é aplicada
+novamente.
+
+### Scheduler e adapter de entrega
+
+O scheduler permanece desativado por padrão. Para uma verificação local segura,
+mantenha o adapter fake e habilite-o no `.env` antes de iniciar a API:
+
+```text
+REMINDER_NOTIFICATION_ADAPTER=fake
+REMINDER_SCHEDULER_ENABLED=true
+REMINDER_SCHEDULER_INTERVAL_SECONDS=60
+```
+
+O intervalo aceito vai de 10 a 3600 segundos. Cada ciclo abre uma sessão própria
+de banco e é encerrado junto com o ciclo de vida da API; ele não mantém lembretes
+em memória. Com `fake`, nenhum conteúdo é enviado para fora do processo: o
+adapter permite exercitar sucesso e falhas determinísticas sem token, webhook ou
+rede.
+
+A entrega é definida por uma porta assíncrona independente de canal. Telegram não
+é importado, configurado ou autenticado nesta sprint; não há webhook, bot, vínculo
+de usuário nem recebimento de mensagens. A fronteira existe para uma integração
+real futura, prevista para a Sprint 8, sem acoplar o domínio e o scheduler ao SDK
+do canal.
+
+### Auditoria, logs e validação local
+
+Toda tentativa de tool de lembrete gera audit log com usuário interno, conversa,
+tool, status, duração, classificação de falha e `request_id`. A auditoria reduz
+os dados de lembrete: criação registra somente o horário e o identificador do
+resultado; listagem registra o intervalo e a quantidade de itens. Título,
+descrição, prompts, tokens, chaves e resultados integrais não são incluídos nos
+logs nem nas respostas de erro.
+
+Envie um UUID em `X-Request-ID` para correlacionar a resposta HTTP, audit logs e
+logs da aplicação. O worker registra somente identificador do lembrete, usuário,
+estado e duração. As métricas em processo contabilizam chamadas, recusas,
+confirmações pendentes, falhas e duração acumulada. Erros de validação ou tools
+indisponíveis retornam respostas seguras; `cancel_reminder` é um desses casos e
+não altera nenhum lembrete.
+
+Para validar o fluxo sem chamada Gemini real, execute os testes com doubles de
+provider, relógio, scheduler e adapter:
+
+```bash
+pytest tests/unit -q
+pytest tests/integration/test_reminder_chat_postgres.py -q
+```
+
+O segundo comando requer `TEST_DATABASE_URL` apontando para PostgreSQL de teste;
+a suíte padrão não usa rede nem credenciais de canal.
 
 ## Migrations
 
@@ -388,8 +482,11 @@ testes locais ou pipelines sem cofre de segredos.
 
 ## Fora do escopo atual
 
-- lembretes, contas, recorrência e integrações com calendários externos;
-- Telegram e integrações externas além do Gemini;
+- cancelamento, recorrência, reagendamento, edição, anexos, prioridades e grupos
+  de destinatários de lembretes;
+- contas e integrações com calendários externos;
+- Telegram completo, webhook, autenticação de usuários de canal e outros canais
+  externos de notificação;
 - autenticação de usuários finais e interface gráfica;
 - PIX, transferência, pagamento bancário, compras, shell, SQL arbitrário,
   pesquisa web, code execution e tools nativas do Gemini;

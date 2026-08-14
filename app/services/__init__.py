@@ -6,6 +6,7 @@ from app.services.appointments import (
     AppointmentService,
 )
 from app.services.financial import FinancialService
+from app.services.reminders import ReminderService
 
 __all__ = [
     "AppointmentNotCancellableError",
@@ -14,4 +15,5 @@ __all__ = [
     "AppointmentResolutionStatus",
     "AppointmentService",
     "FinancialService",
+    "ReminderService",
 ]

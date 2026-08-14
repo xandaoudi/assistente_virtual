@@ -54,22 +54,24 @@ ser compreendido com clareza pela estrutura e pela nomenclatura do código.
 
 ### S6-001 — Definir contratos temporais e de lembretes
 
+**Status:** concluída.
+
 **Descrição:** consolidar schemas e tipos internos para validar os dados antes
 de persistir ou entregar uma notificação.
 
 **Atividades:**
 
-- [ ] Revisar argumentos e resultados de `create_reminder` e `list_reminders`;
-- [ ] validar título não vazio, descrição opcional, identificador e status permitidos;
-- [ ] exigir `scheduled_at` timezone-aware e normalizado para `America/Sao_Paulo`;
-- [ ] validar intervalo cronológico de listagem e serialização dos resultados;
-- [ ] criar contratos internos para lembrete vencido e mensagem de notificação sem tipos do Telegram.
+- [x] Revisar argumentos e resultados de `create_reminder` e `list_reminders`;
+- [x] validar título não vazio, descrição opcional, identificador e status permitidos;
+- [x] exigir `scheduled_at` timezone-aware e normalizado para `America/Sao_Paulo`;
+- [x] validar intervalo cronológico de listagem e serialização dos resultados;
+- [x] criar contratos internos para lembrete vencido e mensagem de notificação sem tipos do Telegram.
 
 **Critérios de aceite:**
 
-- Datas sem timezone, títulos inválidos e intervalos invertidos são recusados;
-- somente `pending`, `sent` e `cancelled` são persistíveis;
-- contratos continuam neutros de provider e de canal de notificação.
+- [x] Datas sem timezone, títulos inválidos e intervalos invertidos são recusados;
+- [x] somente `pending`, `sent` e `cancelled` são persistíveis;
+- [x] contratos continuam neutros de provider e de canal de notificação.
 
 **Dependências:** Sprints 3, 4 e 5 concluídas.
 
@@ -105,12 +107,12 @@ determinísticas para o domínio.
 
 **Atividades:**
 
-- [ ] Criar lembrete associado ao usuário do contexto;
-- [ ] listar lembretes do usuário por intervalo temporal e status quando aplicável;
-- [ ] ordenar resultados de forma determinística por agendamento e identificador;
-- [ ] consultar lembretes pendentes vencidos para processamento pelo worker;
-- [ ] marcar como enviado somente quando ainda estiver pendente, registrando `sent_at`;
-- [ ] impedir que usuário distinto consulte ou altere um lembrete fora de seu escopo.
+- [x] Criar lembrete associado ao usuário do contexto;
+- [x] listar lembretes do usuário por intervalo temporal e status quando aplicável;
+- [x] ordenar resultados de forma determinística por agendamento e identificador;
+- [x] consultar lembretes pendentes vencidos para processamento pelo worker;
+- [x] marcar como enviado somente quando ainda estiver pendente, registrando `sent_at`;
+- [x] impedir que usuário distinto consulte ou altere um lembrete fora de seu escopo.
 
 **Critérios de aceite:**
 
@@ -129,12 +131,12 @@ autorizadas da Sprint 3.
 
 **Atividades:**
 
-- [ ] Criar serviço para registrar lembrete com agendamento validado;
-- [ ] listar lembretes por intervalo sem carregar registros fora do contexto;
-- [ ] converter entidades em `ReminderData` e coleções em `ReminderListResult`;
-- [ ] implementar handlers para `create_reminder` e `list_reminders`;
-- [ ] registrar somente os dois handlers de lembrete nas dependências da aplicação;
-- [ ] manter `cancel_reminder` sem handler até a sprint que implementar seu domínio e confirmação.
+- [x] Criar serviço para registrar lembrete com agendamento validado;
+- [x] listar lembretes por intervalo sem carregar registros fora do contexto;
+- [x] converter entidades em `ReminderData` e coleções em `ReminderListResult`;
+- [x] implementar handlers para `create_reminder` e `list_reminders`;
+- [x] registrar somente os dois handlers de lembrete nas dependências da aplicação;
+- [x] manter `cancel_reminder` sem handler até a sprint que implementar seu domínio e confirmação.
 
 **Critérios de aceite:**
 
@@ -153,12 +155,12 @@ Telegram no futuro sem acoplar o domínio ou scheduler ao SDK externo.
 
 **Atividades:**
 
-- [ ] Definir interface assíncrona de notificação com destinatário interno, conteúdo permitido e identificador idempotente;
-- [ ] implementar adapter de teste controlado sem rede;
-- [ ] definir resultado estruturado de entrega com sucesso, falha transitória ou falha permanente;
-- [ ] sanitizar erros do adapter e não registrar token, cabeçalho ou payload bruto;
-- [ ] preparar configuração sem exigir credenciais Telegram nesta sprint;
-- [ ] documentar os limites da integração de canal pendente para a Sprint 8.
+- [x] Definir interface assíncrona de notificação com destinatário interno, conteúdo permitido e identificador idempotente;
+- [x] implementar adapter de teste controlado sem rede;
+- [x] definir resultado estruturado de entrega com sucesso, falha transitória ou falha permanente;
+- [x] sanitizar erros do adapter e não registrar token, cabeçalho ou payload bruto;
+- [x] preparar configuração sem exigir credenciais Telegram nesta sprint;
+- [x] documentar os limites da integração de canal pendente para a Sprint 8.
 
 **Critérios de aceite:**
 
@@ -177,12 +179,12 @@ entrega de modo seguro diante de reinicializações.
 
 **Atividades:**
 
-- [ ] Criar serviço ou worker que busque lembretes com `scheduled_at <= now` e status `pending`;
-- [ ] entregar cada lembrete por meio da porta de notificação;
-- [ ] efetivar a transição para `sent` somente após resultado de sucesso;
-- [ ] tratar falhas sem remover ou marcar incorretamente o lembrete;
-- [ ] proteger o processamento concorrente para que uma mesma execução não gere duas notificações confirmadas;
-- [ ] registrar observabilidade segura de agendamento, entrega, falha e duração.
+- [x] Criar serviço ou worker que busque lembretes com `scheduled_at <= now` e status `pending`;
+- [x] entregar cada lembrete por meio da porta de notificação;
+- [x] efetivar a transição para `sent` somente após resultado de sucesso;
+- [x] tratar falhas sem remover ou marcar incorretamente o lembrete;
+- [x] proteger o processamento concorrente para que uma mesma execução não gere duas notificações confirmadas;
+- [x] registrar observabilidade segura de agendamento, entrega, falha e duração.
 
 **Critérios de aceite:**
 
@@ -201,12 +203,12 @@ de vida controlado, preparado para futura migração a worker dedicado.
 
 **Atividades:**
 
-- [ ] Adicionar dependência de scheduler no `pyproject.toml` somente no `.venv` e imagem Docker quando necessária;
-- [ ] configurar APScheduler ou worker equivalente por configuração versionada e intervalo seguro;
-- [ ] iniciar e encerrar scheduler no lifecycle da aplicação sem duplicar instâncias;
-- [ ] garantir que o scheduler obtenha sessão de banco por execução e não retenha estado de lembretes em memória;
-- [ ] permitir desabilitar o scheduler em testes e ambientes sem adapter de notificação;
-- [ ] atualizar Docker Compose para executar o componente necessário sem expor credenciais.
+- [x] Adicionar dependência de scheduler no `pyproject.toml` somente no `.venv` e imagem Docker quando necessária;
+- [x] configurar APScheduler ou worker equivalente por configuração versionada e intervalo seguro;
+- [x] iniciar e encerrar scheduler no lifecycle da aplicação sem duplicar instâncias;
+- [x] garantir que o scheduler obtenha sessão de banco por execução e não retenha estado de lembretes em memória;
+- [x] permitir desabilitar o scheduler em testes e ambientes sem adapter de notificação;
+- [x] atualizar Docker Compose para executar o componente necessário sem expor credenciais.
 
 **Critérios de aceite:**
 
@@ -225,12 +227,12 @@ resposta final sem alterar o contrato seguro do chat.
 
 **Atividades:**
 
-- [ ] Persistir mensagens de tool com resultados de lembrete autorizados;
-- [ ] auditar chamadas de lembrete com `request_id`, usuário, conversa, status e duração;
-- [ ] preservar `conversation_id`, `X-Request-ID`, OpenAPI e erros HTTP estáveis;
-- [ ] validar conversa sem tool, criação e listagem com provider fake;
-- [ ] manter `cancel_reminder` indisponível e mapear falhas de domínio para respostas seguras;
-- [ ] não introduzir tool chaining, retry adicional ou dependência do SDK Telegram no Assistant Core.
+- [x] Persistir mensagens de tool com resultados de lembrete autorizados;
+- [x] auditar chamadas de lembrete com `request_id`, usuário, conversa, status e duração;
+- [x] preservar `conversation_id`, `X-Request-ID`, OpenAPI e erros HTTP estáveis;
+- [x] validar conversa sem tool, criação e listagem com provider fake;
+- [x] manter `cancel_reminder` indisponível e mapear falhas de domínio para respostas seguras;
+- [x] não introduzir tool chaining, retry adicional ou dependência do SDK Telegram no Assistant Core.
 
 **Critérios de aceite:**
 
@@ -249,12 +251,12 @@ prometer a integração Telegram completa antes da Sprint 8.
 
 **Atividades:**
 
-- [ ] Atualizar README com exemplos de criação, listagem e comportamento após reinicialização;
-- [ ] documentar timezone padrão, status, processamento de vencidos e idempotência;
-- [ ] documentar configuração e ativação segura do scheduler;
-- [ ] explicar que o adapter de entrega é uma fronteira preparada para Telegram, ainda sem webhook ou autenticação final;
-- [ ] documentar logs, `request_id`, audit log, métricas e respostas de erro seguras;
-- [ ] registrar limitações de recorrência, cancelamento e canais externos fora do escopo.
+- [x] Atualizar README com exemplos de criação, listagem e comportamento após reinicialização;
+- [x] documentar timezone padrão, status, processamento de vencidos e idempotência;
+- [x] documentar configuração e ativação segura do scheduler;
+- [x] explicar que o adapter de entrega é uma fronteira preparada para Telegram, ainda sem webhook ou autenticação final;
+- [x] documentar logs, `request_id`, audit log, métricas e respostas de erro seguras;
+- [x] registrar limitações de recorrência, cancelamento e canais externos fora do escopo.
 
 **Critérios de aceite:**
 
@@ -273,14 +275,14 @@ prometer a integração Telegram completa antes da Sprint 8.
 
 **Atividades:**
 
-- [ ] Cobrir schemas, modelo, migration, repositório, serviço, handlers, porta de entrega, processador, scheduler, core e endpoint com testes unitários;
-- [ ] usar provider, relógio, scheduler e adapter de notificação falsos na suíte padrão, sem rede, credencial ou chamada Gemini real;
-- [ ] adicionar integrações PostgreSQL para migration, timezone, filtros, estados, isolamento e persistência após reinicialização;
-- [ ] validar lembrete futuro, vencido, enviado, falha de entrega, cancelado e reprocessamento idempotente;
-- [ ] validar criação e listagem pelo ciclo completo de tools;
+- [x] Cobrir schemas, modelo, migration, repositório, serviço, handlers, porta de entrega, processador, scheduler, core e endpoint com testes unitários;
+- [x] usar provider, relógio, scheduler e adapter de notificação falsos na suíte padrão, sem rede, credencial ou chamada Gemini real;
+- [x] adicionar integrações PostgreSQL para migration, timezone, filtros, estados, isolamento e persistência após reinicialização;
+- [x] validar lembrete futuro, vencido, enviado, falha de entrega, cancelado e reprocessamento idempotente;
+- [x] validar criação e listagem pelo ciclo completo de tools;
 - [ ] executar lint, testes, migrations e Docker Compose a partir de ambiente limpo;
-- [ ] recriar `.venv` e instalar dependências somente a partir de arquivos versionados;
-- [ ] revisar todos os itens aplicáveis da Definition of Done.
+- [x] recriar `.venv` e instalar dependências somente a partir de arquivos versionados;
+- [x] revisar todos os itens aplicáveis da Definition of Done.
 
 **Critérios de aceite:**
 
@@ -302,22 +304,22 @@ S6-001 → S6-002 → S6-003 → S6-004 → S6-005 → S6-006 → S6-007 → S6-
 
 ## Definition of Done da Sprint 6
 
-- [ ] Implementação de lembretes e entrega concluída e revisada;
-- [ ] entradas, datas, intervalos, estados e resultados validados;
-- [ ] lembretes usam timezone e `America/Sao_Paulo` como padrão de domínio;
-- [ ] criação, consulta e processamento são isolados por usuário;
-- [ ] `create_reminder` e `list_reminders` funcionam pelo ciclo seguro de tools;
-- [ ] lembrete vencido só muda para `sent` após entrega confirmada;
-- [ ] reprocessamento e reinicialização não causam perda nem duplicidade confirmada;
-- [ ] scheduler e domínio não dependem do SDK Telegram;
-- [ ] erros tratados sem exposição de dados sensíveis, SQL ou stack trace;
-- [ ] audit log e logs possuem correlação sem conteúdo conversacional indevido;
-- [ ] testes unitários passam sem rede e sem credencial real;
+- [x] Implementação de lembretes e entrega concluída e revisada;
+- [x] entradas, datas, intervalos, estados e resultados validados;
+- [x] lembretes usam timezone e `America/Sao_Paulo` como padrão de domínio;
+- [x] criação, consulta e processamento são isolados por usuário;
+- [x] `create_reminder` e `list_reminders` funcionam pelo ciclo seguro de tools;
+- [x] lembrete vencido só muda para `sent` após entrega confirmada;
+- [x] reprocessamento e reinicialização não causam perda nem duplicidade confirmada;
+- [x] scheduler e domínio não dependem do SDK Telegram;
+- [x] erros tratados sem exposição de dados sensíveis, SQL ou stack trace;
+- [x] audit log e logs possuem correlação sem conteúdo conversacional indevido;
+- [x] testes unitários passam sem rede e sem credencial real;
 - [ ] testes de integração PostgreSQL passam;
 - [ ] migration de `reminders` aplica em banco vazio e sobre a Sprint 5;
 - [ ] conversas, tool results e lembretes persistem após reinicialização;
-- [ ] documentação atualizada com scheduler, limites e exemplos seguros;
-- [ ] `.venv` recriável a partir dos arquivos versionados, sem instalação global;
-- [ ] código sem comentários desnecessários;
+- [x] documentação atualizada com scheduler, limites e exemplos seguros;
+- [x] `.venv` recriável a partir dos arquivos versionados, sem instalação global;
+- [x] código sem comentários desnecessários;
 - [ ] Docker, `GET /health`, OpenAPI e `POST /api/v1/chat` validados;
-- [ ] nenhuma funcionalidade fora do escopo foi implementada como atalho.
+- [x] nenhuma funcionalidade fora do escopo foi implementada como atalho.

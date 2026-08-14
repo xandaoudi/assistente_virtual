@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 from pydantic import BaseModel
@@ -64,7 +64,7 @@ def test_registered_schemas_accept_structured_domain_values() -> None:
         amount="85.00",
         description="Almoço",
         category="alimentacao",
-        occurred_at=datetime(2026, 8, 13, 12, 0),
+        occurred_at=datetime(2026, 8, 13, 12, 0, tzinfo=timezone.utc),
     )
     result = FinancialSummaryResult(income_total="100.00", expense_total="85.00", balance="15.00")
 

@@ -56,11 +56,11 @@ ocorra antes de qualquer persistência ou cálculo.
 
 **Atividades:**
 
-- [ ] Declarar os tipos `income` e `expense` e as categorias iniciais da SPEC em uma fonte única;
-- [ ] validar categoria, descrição não vazia, valor positivo e datas com timezone;
-- [ ] garantir serialização de valores com `Decimal`, sem conversão para `float`;
-- [ ] revisar schemas de argumentos e resultados das três tools financeiras;
-- [ ] manter compatibilidade com os contratos neutros de tool calling da Sprint 3.
+- [x] Declarar os tipos `income` e `expense` e as categorias iniciais da SPEC em uma fonte única;
+- [x] validar categoria, descrição não vazia, valor positivo e datas com timezone;
+- [x] garantir serialização de valores com `Decimal`, sem conversão para `float`;
+- [x] revisar schemas de argumentos e resultados das três tools financeiras;
+- [x] manter compatibilidade com os contratos neutros de tool calling da Sprint 3.
 
 **Critérios de aceite:**
 
@@ -78,12 +78,12 @@ ocorra antes de qualquer persistência ou cálculo.
 
 **Atividades:**
 
-- [ ] Criar o modelo SQLAlchemy `transactions` com identificador, usuário, tipo, valor, descrição, categoria, data de ocorrência e criação;
-- [ ] usar `NUMERIC/DECIMAL` para `amount`, enum ou constraint para tipo e `DateTime(timezone=True)` para ocorrência;
-- [ ] criar foreign key para `users`, índices úteis para consultas por usuário, data, tipo e categoria;
-- [ ] gerar migration incremental a partir do head da Sprint 3;
-- [ ] garantir upgrade em PostgreSQL vazio e sobre o schema existente;
-- [ ] garantir downgrade seguro da migration da Sprint 4.
+- [x] Criar o modelo SQLAlchemy `transactions` com identificador, usuário, tipo, valor, descrição, categoria, data de ocorrência e criação;
+- [x] usar `NUMERIC/DECIMAL` para `amount`, enum ou constraint para tipo e `DateTime(timezone=True)` para ocorrência;
+- [x] criar foreign key para `users`, índices úteis para consultas por usuário, data, tipo e categoria;
+- [x] gerar migration incremental a partir do head da Sprint 3;
+- [x] garantir upgrade em PostgreSQL vazio e sobre o schema existente;
+- [x] garantir downgrade seguro da migration da Sprint 4.
 
 **Critérios de aceite:**
 
@@ -102,12 +102,12 @@ dados financeiros de usuários distintos.
 
 **Atividades:**
 
-- [ ] Criar transação associada ao usuário do contexto;
-- [ ] listar transações por intervalo temporal, tipo e categoria quando informados;
-- [ ] ordenar resultados de forma determinística por ocorrência e identificador;
-- [ ] criar consultas agregadas de receitas, despesas e saldo no banco;
-- [ ] limitar todas as consultas ao `user_id` recebido;
-- [ ] tratar filtros temporais inválidos e dados inexistentes com erros controlados.
+- [x] Criar transação associada ao usuário do contexto;
+- [x] listar transações por intervalo temporal, tipo e categoria quando informados;
+- [x] ordenar resultados de forma determinística por ocorrência e identificador;
+- [x] criar consultas agregadas de receitas, despesas e saldo no banco;
+- [x] limitar todas as consultas ao `user_id` recebido;
+- [x] tratar filtros temporais inválidos e dados inexistentes com erros controlados.
 
 **Critérios de aceite:**
 
@@ -126,12 +126,12 @@ conectar o domínio às tools.
 
 **Atividades:**
 
-- [ ] Criar serviço para registrar receita ou despesa validada;
-- [ ] normalizar e validar limites de intervalo de datas;
-- [ ] consultar transações usando somente filtros permitidos;
-- [ ] calcular `income_total`, `expense_total` e `balance` no backend ou PostgreSQL;
-- [ ] aplicar filtro de categoria ao resumo financeiro;
-- [ ] manter valores e datas no formato dos contratos de resultado autorizados.
+- [x] Criar serviço para registrar receita ou despesa validada;
+- [x] normalizar e validar limites de intervalo de datas;
+- [x] consultar transações usando somente filtros permitidos;
+- [x] calcular `income_total`, `expense_total` e `balance` no backend ou PostgreSQL;
+- [x] aplicar filtro de categoria ao resumo financeiro;
+- [x] manter valores e datas no formato dos contratos de resultado autorizados.
 
 **Critérios de aceite:**
 
@@ -150,12 +150,12 @@ reais do domínio financeiro, sem ampliar a allowlist.
 
 **Atividades:**
 
-- [ ] Implementar handlers para `create_transaction`, `list_transactions` e `financial_summary`;
-- [ ] converter argumentos validados em chamadas ao serviço financeiro;
-- [ ] converter entidades e agregados em `TransactionData`, `TransactionListResult` e `FinancialSummaryResult`;
-- [ ] registrar somente os três handlers financeiros nas dependências da aplicação;
-- [ ] preservar execução única, classificação de falha e resultados JSON da Sprint 3;
-- [ ] manter as tools de agenda, lembretes e contas sem handler de domínio.
+- [x] Implementar handlers para `create_transaction`, `list_transactions` e `financial_summary`;
+- [x] converter argumentos validados em chamadas ao serviço financeiro;
+- [x] converter entidades e agregados em `TransactionData`, `TransactionListResult` e `FinancialSummaryResult`;
+- [x] registrar somente os três handlers financeiros nas dependências da aplicação;
+- [x] preservar execução única, classificação de falha e resultados JSON da Sprint 3;
+- [x] manter as tools de agenda, lembretes e contas sem handler de domínio.
 
 **Critérios de aceite:**
 
@@ -174,12 +174,12 @@ tool validada, PostgreSQL, resultado estruturado e resposta final.
 
 **Atividades:**
 
-- [ ] Garantir que o provider receba somente as definições da allowlist existente;
-- [ ] persistir mensagem de tool com resultado financeiro autorizado;
-- [ ] auditar tentativa e resultado das tools financeiras com `request_id`;
-- [ ] preservar resposta textual final apenas após retorno válido do provider;
-- [ ] garantir que uma falha de domínio não corrompa a conversa nem crie lançamento parcial;
-- [ ] não introduzir tool chaining ou retries adicionais.
+- [x] Garantir que o provider receba somente as definições da allowlist existente;
+- [x] persistir mensagem de tool com resultado financeiro autorizado;
+- [x] auditar tentativa e resultado das tools financeiras com `request_id`;
+- [x] preservar resposta textual final apenas após retorno válido do provider;
+- [x] garantir que uma falha de domínio não corrompa a conversa nem crie lançamento parcial;
+- [x] não introduzir tool chaining ou retries adicionais.
 
 **Critérios de aceite:**
 
@@ -198,11 +198,11 @@ para tools e LLM.
 
 **Atividades:**
 
-- [ ] Validar que logs estruturados mantenham correlação, tool, status e duração sem payload financeiro integral;
-- [ ] manter mensagens de erro HTTP genéricas e sem detalhes internos de banco;
-- [ ] garantir que audit log de tool use somente argumentos e resultados sanitizados permitidos;
-- [ ] medir sucesso, erro, recusa e duração pelos mecanismos de observabilidade existentes;
-- [ ] classificar falhas de persistência sem expor exceções SQL ou credenciais.
+- [x] Validar que logs estruturados mantenham correlação, tool, status e duração sem payload financeiro integral;
+- [x] manter mensagens de erro HTTP genéricas e sem detalhes internos de banco;
+- [x] garantir que audit log de tool use somente argumentos e resultados sanitizados permitidos;
+- [x] medir sucesso, erro, recusa e duração pelos mecanismos de observabilidade existentes;
+- [x] classificar falhas de persistência sem expor exceções SQL ou credenciais.
 
 **Critérios de aceite:**
 
@@ -221,11 +221,11 @@ das operações financeiras habilitadas.
 
 **Atividades:**
 
-- [ ] Validar `POST /api/v1/chat` para conversa sem tool, criação, listagem e resumo financeiro;
-- [ ] preservar `conversation_id`, `X-Request-ID`, OpenAPI e mensagens de erro seguras;
-- [ ] atualizar README com exemplos de despesa, receita, listagem e resumo;
-- [ ] documentar categorias aceitas, precisão decimal, timezone e limites do escopo;
-- [ ] documentar que PIX, pagamentos e as tools de outros domínios permanecem indisponíveis.
+- [x] Validar `POST /api/v1/chat` para conversa sem tool, criação, listagem e resumo financeiro;
+- [x] preservar `conversation_id`, `X-Request-ID`, OpenAPI e mensagens de erro seguras;
+- [x] atualizar README com exemplos de despesa, receita, listagem e resumo;
+- [x] documentar categorias aceitas, precisão decimal, timezone e limites do escopo;
+- [x] documentar que PIX, pagamentos e as tools de outros domínios permanecem indisponíveis.
 
 **Critérios de aceite:**
 
@@ -244,14 +244,14 @@ forma determinística.
 
 **Atividades:**
 
-- [ ] Cobrir schemas, modelo, migration, repositório, serviço, handlers, core e endpoint com testes unitários;
-- [ ] usar provider e tools falsos na suíte padrão, sem rede, credencial ou chamada Gemini real;
-- [ ] adicionar integrações PostgreSQL para migration, precisão decimal, filtros, agregações, isolamento por usuário e persistência após reinicialização;
-- [ ] validar criação de receita e despesa, listagem, resumo por período, resumo por categoria e ausência de dados;
-- [ ] validar recusa de valor, categoria, data ou contexto inválidos antes de persistir;
-- [ ] executar lint, testes, migrations e Docker Compose a partir de ambiente limpo;
-- [ ] recriar `.venv` e instalar dependências somente a partir de arquivos versionados;
-- [ ] revisar todos os itens aplicáveis da Definition of Done.
+- [x] Cobrir schemas, modelo, migration, repositório, serviço, handlers, core e endpoint com testes unitários;
+- [x] usar provider e tools falsos na suíte padrão, sem rede, credencial ou chamada Gemini real;
+- [x] adicionar integrações PostgreSQL para migration, precisão decimal, filtros, agregações, isolamento por usuário e persistência após reinicialização;
+- [x] validar criação de receita e despesa, listagem, resumo por período, resumo por categoria e ausência de dados;
+- [x] validar recusa de valor, categoria, data ou contexto inválidos antes de persistir;
+- [x] executar lint, testes, migrations e Docker Compose a partir de ambiente limpo;
+- [x] recriar `.venv` e instalar dependências somente a partir de arquivos versionados;
+- [x] revisar todos os itens aplicáveis da Definition of Done.
 
 **Critérios de aceite:**
 
@@ -273,20 +273,20 @@ S4-001 → S4-002 → S4-003 → S4-004 → S4-005 → S4-006 → S4-007 → S4-
 
 ## Definition of Done da Sprint 4
 
-- [ ] Implementação financeira concluída e revisada;
-- [ ] entradas, categorias, valores, datas e resultados validados;
-- [ ] valores monetários usam `Decimal` e `NUMERIC/DECIMAL`, sem `float`;
-- [ ] transações, consultas e agregações são isoladas por usuário;
-- [ ] `create_transaction`, `list_transactions` e `financial_summary` funcionam pelo ciclo seguro de tools;
-- [ ] a LLM não calcula totais financeiros sem consultar o backend;
-- [ ] erros tratados sem exposição de dados sensíveis, SQL ou stack trace;
-- [ ] audit log e logs possuem correlação sem conteúdo financeiro indevido;
-- [ ] testes unitários passam sem rede e sem credencial real;
-- [ ] testes de integração PostgreSQL passam;
-- [ ] migration de `transactions` aplica em banco vazio e sobre a Sprint 3;
-- [ ] conversas, tool results e transações persistem após reinicialização;
-- [ ] documentação atualizada com limites e exemplos seguros;
-- [ ] `.venv` recriável a partir dos arquivos versionados, sem instalação global;
-- [ ] código sem comentários desnecessários;
-- [ ] Docker, `GET /health`, OpenAPI e `POST /api/v1/chat` validados;
-- [ ] nenhuma funcionalidade fora do escopo foi implementada como atalho.
+- [x] Implementação financeira concluída e revisada;
+- [x] entradas, categorias, valores, datas e resultados validados;
+- [x] valores monetários usam `Decimal` e `NUMERIC/DECIMAL`, sem `float`;
+- [x] transações, consultas e agregações são isoladas por usuário;
+- [x] `create_transaction`, `list_transactions` e `financial_summary` funcionam pelo ciclo seguro de tools;
+- [x] a LLM não calcula totais financeiros sem consultar o backend;
+- [x] erros tratados sem exposição de dados sensíveis, SQL ou stack trace;
+- [x] audit log e logs possuem correlação sem conteúdo financeiro indevido;
+- [x] testes unitários passam sem rede e sem credencial real;
+- [x] testes de integração PostgreSQL passam;
+- [x] migration de `transactions` aplica em banco vazio e sobre a Sprint 3;
+- [x] conversas, tool results e transações persistem após reinicialização;
+- [x] documentação atualizada com limites e exemplos seguros;
+- [x] `.venv` recriável a partir dos arquivos versionados, sem instalação global;
+- [x] código sem comentários desnecessários;
+- [x] Docker, `GET /health`, OpenAPI e `POST /api/v1/chat` validados;
+- [x] nenhuma funcionalidade fora do escopo foi implementada como atalho.

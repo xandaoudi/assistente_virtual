@@ -7,6 +7,7 @@ from app.models.conversation import (
     ToolCallStatus,
     User,
 )
+from app.models.transactions import Transaction, TransactionType
 
 __all__ = [
     "INTERNAL_USER_ID",
@@ -15,5 +16,7 @@ __all__ = [
     "MessageRole",
     "ToolCall",
     "ToolCallStatus",
+    "Transaction",
+    "TransactionType",
     "User",
 ]

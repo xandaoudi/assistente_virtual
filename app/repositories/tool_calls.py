@@ -18,6 +18,14 @@ SENSITIVE_AUDIT_KEYS = frozenset(
         "token",
     }
 )
+FINANCIAL_TOOL_ARGUMENT_FIELDS = {
+    "create_transaction": frozenset({"type", "amount", "category", "occurred_at"}),
+    "list_transactions": frozenset({"start_datetime", "end_datetime", "type", "category"}),
+    "financial_summary": frozenset({"start_datetime", "end_datetime", "category"}),
+}
+FINANCIAL_TRANSACTION_RESULT_FIELDS = frozenset(
+    {"transaction_id", "type", "amount", "category", "occurred_at"}
+)
 
 
 def sanitize_audit_payload(value: object) -> object:
@@ -59,8 +67,8 @@ class ToolCallRepository(Repository):
             conversation_id=conversation_id,
             tool_name=tool_name,
             request_id=request_id,
-            arguments=sanitize_audit_payload(arguments),
-            result=sanitize_audit_payload(result) if result is not None else None,
+            arguments=sanitize_tool_arguments(tool_name, arguments),
+            result=sanitize_tool_result(tool_name, result) if result is not None else None,
             status=status,
             failure_classification=failure_classification,
             duration_ms=duration_ms,
@@ -81,3 +89,49 @@ class ToolCallRepository(Repository):
 def _is_sensitive_key(key: str) -> bool:
     normalized_key = "".join(character for character in key.casefold() if character.isalnum())
     return any(sensitive_key in normalized_key for sensitive_key in SENSITIVE_AUDIT_KEYS)
+
+
+def sanitize_tool_arguments(tool_name: str, arguments: dict[str, object]) -> dict[str, object]:
+    sanitized = sanitize_audit_payload(arguments)
+    if tool_name not in FINANCIAL_TOOL_ARGUMENT_FIELDS or not isinstance(sanitized, dict):
+        return sanitized
+    return {
+        field: sanitized[field]
+        for field in FINANCIAL_TOOL_ARGUMENT_FIELDS[tool_name]
+        if field in sanitized
+    }
+
+
+def sanitize_tool_result(
+    tool_name: str,
+    result: dict[str, object],
+) -> dict[str, object]:
+    sanitized = sanitize_audit_payload(result)
+    if tool_name not in FINANCIAL_TOOL_ARGUMENT_FIELDS or not isinstance(sanitized, dict):
+        return sanitized
+    status = sanitized.get("status")
+    result_payload = sanitized.get("result")
+    if not isinstance(status, str) or not isinstance(result_payload, dict):
+        return sanitized
+    sanitized_result: dict[str, object] = {"status": status}
+    error = result_payload.get("error")
+    if isinstance(error, dict):
+        sanitized_result["result"] = {
+            "error": {field: error[field] for field in ("code", "classification") if field in error}
+        }
+        return sanitized_result
+    data = result_payload.get("data")
+    if tool_name == "create_transaction" and isinstance(data, dict):
+        sanitized_result["result"] = {
+            "data": {
+                field: data[field] for field in FINANCIAL_TRANSACTION_RESULT_FIELDS if field in data
+            }
+        }
+    elif tool_name == "list_transactions" and isinstance(data, dict):
+        items = data.get("items")
+        sanitized_result["result"] = {
+            "data": {"item_count": len(items) if isinstance(items, list) else 0}
+        }
+    elif tool_name == "financial_summary" and isinstance(data, dict):
+        sanitized_result["result"] = {"data": {"summary_available": True}}
+    return sanitized_result

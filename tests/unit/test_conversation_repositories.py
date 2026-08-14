@@ -300,3 +300,83 @@ def test_financial_audit_payloads_keep_only_allowed_fields() -> None:
         "status": "success",
         "result": {"data": {"summary_available": True}},
     }
+
+
+def test_appointment_cancellation_audit_does_not_persist_reference_text_or_result_details() -> None:
+    arguments = sanitize_tool_arguments(
+        "cancel_appointment",
+        {
+            "reference_title": "Consulta privada",
+            "start_datetime": "2026-08-20T15:00:00-03:00",
+            "token": "must-not-persist",
+        },
+    )
+    result = sanitize_tool_result(
+        "cancel_appointment",
+        {
+            "status": "success",
+            "result": {
+                "data": {
+                    "appointment_id": "bb77cff2-579f-4e1b-b16e-a1688c9c4cac",
+                    "title": "Consulta privada",
+                    "start_datetime": "2026-08-20T15:00:00-03:00",
+                }
+            },
+        },
+    )
+
+    assert arguments == {}
+    assert result == {
+        "status": "success",
+        "result": {"data": {"appointment_id": "bb77cff2-579f-4e1b-b16e-a1688c9c4cac"}},
+    }
+
+
+def test_appointment_creation_and_listing_audits_keep_only_safe_metadata() -> None:
+    creation_arguments = sanitize_tool_arguments(
+        "create_appointment",
+        {
+            "title": "Consulta privada",
+            "description": "Detalhe privado",
+            "location": "Clínica privada",
+            "start_datetime": "2026-08-20T15:00:00-03:00",
+            "end_datetime": "2026-08-20T16:00:00-03:00",
+        },
+    )
+    creation_result = sanitize_tool_result(
+        "create_appointment",
+        {
+            "status": "success",
+            "result": {
+                "data": {
+                    "appointment_id": "bb77cff2-579f-4e1b-b16e-a1688c9c4cac",
+                    "title": "Consulta privada",
+                    "start_datetime": "2026-08-20T15:00:00-03:00",
+                }
+            },
+        },
+    )
+    listing_result = sanitize_tool_result(
+        "list_appointments",
+        {
+            "status": "success",
+            "result": {
+                "data": {
+                    "items": [
+                        {"appointment_id": "first", "title": "Consulta privada"},
+                        {"appointment_id": "second", "title": "Outra consulta"},
+                    ]
+                }
+            },
+        },
+    )
+
+    assert creation_arguments == {
+        "start_datetime": "2026-08-20T15:00:00-03:00",
+        "end_datetime": "2026-08-20T16:00:00-03:00",
+    }
+    assert creation_result == {
+        "status": "success",
+        "result": {"data": {"appointment_id": "bb77cff2-579f-4e1b-b16e-a1688c9c4cac"}},
+    }
+    assert listing_result == {"status": "success", "result": {"data": {"item_count": 2}}}

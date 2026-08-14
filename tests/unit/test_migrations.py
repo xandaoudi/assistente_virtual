@@ -12,6 +12,7 @@ CONVERSATION_MODELS_REVISION = "20260813_01"
 TOOL_CALL_AUDIT_REVISION = "20260813_02"
 TOOL_CALL_OBSERVABILITY_REVISION = "20260813_03"
 TRANSACTIONS_REVISION = "20260814_04"
+APPOINTMENTS_REVISION = "20260814_05"
 VALID_DATABASE_URL = "postgresql+psycopg://app:password@localhost:5432/assistente_virtual"
 
 
@@ -22,17 +23,15 @@ def test_alembic_uses_project_migrations_directory() -> None:
     assert config.get_main_option("sqlalchemy.url") == ""
 
 
-def test_transactions_migration_is_the_current_head() -> None:
+def test_appointments_migration_is_the_current_head() -> None:
     config = Config(str(PROJECT_ROOT / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_current_head() == TRANSACTIONS_REVISION
-    assert (
-        script.get_revision(TRANSACTIONS_REVISION).down_revision == TOOL_CALL_OBSERVABILITY_REVISION
-    )
+    assert script.get_current_head() == APPOINTMENTS_REVISION
+    assert script.get_revision(APPOINTMENTS_REVISION).down_revision == TRANSACTIONS_REVISION
 
 
-def test_transactions_migration_generates_upgrade_and_downgrade_sql(
+def test_appointments_migration_generates_upgrade_and_downgrade_sql(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", VALID_DATABASE_URL)
@@ -54,14 +53,20 @@ def test_transactions_migration_generates_upgrade_and_downgrade_sql(
     assert "ck_transactions_amount_positive" in upgrade_sql
     assert "ck_transactions_category" in upgrade_sql
     assert "ix_transactions_user_id" in upgrade_sql
+    assert "CREATE TABLE appointments" in upgrade_sql
+    assert "appointment_status" in upgrade_sql
+    assert "ix_appointments_user_id" in upgrade_sql
+    assert "ix_appointments_status" in upgrade_sql
+    assert "ix_appointments_start_at" in upgrade_sql
+    assert "ix_appointments_end_at" in upgrade_sql
 
     output.seek(0)
     output.truncate(0)
     command.downgrade(
         config,
-        f"{TRANSACTIONS_REVISION}:{TOOL_CALL_OBSERVABILITY_REVISION}",
+        f"{APPOINTMENTS_REVISION}:{TRANSACTIONS_REVISION}",
         sql=True,
     )
     downgrade_sql = output.getvalue()
 
-    assert "DROP TABLE transactions" in downgrade_sql
+    assert "DROP TABLE appointments" in downgrade_sql

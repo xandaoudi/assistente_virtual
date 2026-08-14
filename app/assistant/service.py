@@ -6,7 +6,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError
 
 from app.assistant.prompts import build_llm_request
 from app.llm.base import (
@@ -26,6 +26,7 @@ from app.repositories import (
     ToolCallRepository,
     UserRepository,
 )
+from app.services import AppointmentResolutionStatus, AppointmentService
 from app.tools.executor import ToolExecutionResult, ToolExecutionStatus, ToolExecutor
 from app.tools.observability import ToolObservability
 from app.tools.policy import (
@@ -36,8 +37,10 @@ from app.tools.policy import (
     ToolPolicyClass,
     ToolPolicyError,
     ToolPolicyStatus,
+    ToolRejectedError,
 )
 from app.tools.registry import ToolRegistry
+from app.tools.schemas import AppointmentData, CancelAppointmentArguments
 
 Clock = Callable[[], datetime]
 MAX_TOOL_CALLS_PER_REQUEST = 1
@@ -55,6 +58,7 @@ class AssistantResponse(BaseModel):
     request_id: str | None = None
     provider_request_id: str | None = None
     usage: LLMUsage | None = None
+    confirmation_options: list[AppointmentData] = Field(default_factory=list)
 
 
 class AssistantService:
@@ -75,6 +79,7 @@ class AssistantService:
         observability: LLMObservability | None = None,
         tool_observability: ToolObservability | None = None,
         request_id_factory: Callable[[], str] | None = None,
+        appointment_service: AppointmentService | None = None,
     ) -> None:
         if max_tool_calls_per_request != MAX_TOOL_CALLS_PER_REQUEST:
             raise ValueError("O limite de chamadas de tool deve ser igual a um.")
@@ -100,6 +105,7 @@ class AssistantService:
         self._clock = clock or (lambda: datetime.now(ZoneInfo(timezone)))
         self._observability = observability or LLMObservability()
         self._request_id_factory = request_id_factory or (lambda: str(uuid4()))
+        self._appointment_service = appointment_service
 
     async def receive_message(
         self,
@@ -107,6 +113,7 @@ class AssistantService:
         conversation_id: UUID | None = None,
         request_id: str | None = None,
         confirmation_id: UUID | None = None,
+        selected_appointment_id: UUID | None = None,
     ) -> AssistantResponse:
         content = message.strip()
         if not content:
@@ -122,6 +129,7 @@ class AssistantService:
                 confirmation_id=confirmation_id,
                 confirmation_text=content,
                 request_id=request_id,
+                selected_appointment_id=selected_appointment_id,
             )
 
         conversation = self._get_or_create_conversation(user, conversation_id)
@@ -155,6 +163,7 @@ class AssistantService:
                     request_id=correlation_id,
                     provider_request_id=llm_response.request_id,
                     usage=llm_response.usage,
+                    confirmation_options=self._confirmation_options(completion),
                 )
             llm_response = completion
         self._persist_assistant_response(conversation.id, llm_response)
@@ -190,11 +199,15 @@ class AssistantService:
         tool_call = response.tool_call
         context = ToolCallContext(user_id=user.id, conversation_id=conversation.id)
         try:
+            tool_call, is_ambiguous, selection_ids, selection_options = (
+                self._prepare_appointment_cancellation(tool_call, user.id)
+            )
             decision = self._tool_policy.authorize(
                 tool_call,
                 context,
-                is_ambiguous=self._tool_policy.classify(tool_call.name)
-                is ToolPolicyClass.AMBIGUOUS,
+                is_ambiguous=is_ambiguous,
+                selection_ids=selection_ids,
+                selection_options=selection_options,
             )
         except ToolPolicyError as error:
             result = LLMToolResult(status="rejected", result={"error": {"code": error.code}})
@@ -279,14 +292,52 @@ class AssistantService:
         confirmation_id: UUID,
         confirmation_text: str,
         request_id: str | None,
+        selected_appointment_id: UUID | None,
     ) -> AssistantResponse:
         conversation = self._conversation_repository.get_for_user(conversation_id, user.id)
         context = ToolCallContext(user_id=user.id, conversation_id=conversation.id)
-        decision = self._tool_policy.confirm_decision(
-            context,
-            confirmation_text,
-            confirmation_id,
-        )
+        pending = self._tool_policy.pending_confirmation(context, include_expired=True)
+        selected_arguments = None
+        if (
+            pending is not None
+            and pending.tool_call.name == "cancel_appointment"
+            and pending.selection_ids
+            and selected_appointment_id is not None
+        ):
+            selected_arguments = CancelAppointmentArguments(appointment_id=selected_appointment_id)
+        try:
+            decision = self._tool_policy.confirm_decision(
+                context,
+                confirmation_text,
+                confirmation_id,
+                selection_id=selected_appointment_id,
+                selected_arguments=selected_arguments,
+            )
+        except ToolPolicyError:
+            if pending is not None:
+                arguments = pending.tool_call.arguments.model_dump(mode="json")
+                correlation_id = request_id or self._request_id_factory()
+                self._record_tool_call(
+                    user.id,
+                    conversation.id,
+                    pending.tool_call.name,
+                    arguments,
+                    ToolCallStatus.REJECTED,
+                    {"error": {"code": "confirmation_rejected"}},
+                    0,
+                    correlation_id,
+                    "policy",
+                )
+                self._tool_observability.log_result(
+                    request_id=correlation_id,
+                    user_id=user.id,
+                    conversation_id=conversation.id,
+                    tool_name=pending.tool_call.name,
+                    status="rejected",
+                    duration_ms=0,
+                    failure_classification="policy",
+                )
+            raise
         self._message_repository.create(conversation.id, MessageRole.USER, confirmation_text)
         self._message_repository.commit()
         correlation_id = request_id or self._request_id_factory()
@@ -483,6 +534,44 @@ class AssistantService:
         if conversation_id is None:
             return self._conversation_repository.create(user.id)
         return self._conversation_repository.get_for_user(conversation_id, user.id)
+
+    def _prepare_appointment_cancellation(
+        self,
+        tool_call,
+        user_id: UUID,
+    ) -> tuple[object, bool, frozenset[UUID], tuple[dict[str, object], ...]]:
+        is_ambiguous = self._tool_policy.classify(tool_call.name) is ToolPolicyClass.AMBIGUOUS
+        if tool_call.name != "cancel_appointment" or self._appointment_service is None:
+            return tool_call, is_ambiguous, frozenset(), ()
+        try:
+            arguments = CancelAppointmentArguments.model_validate(tool_call.arguments)
+        except ValidationError:
+            return tool_call, False, frozenset(), ()
+        resolution = self._appointment_service.resolve_cancellation(user_id, arguments)
+        if resolution.status is AppointmentResolutionStatus.NOT_FOUND:
+            raise ToolRejectedError("appointment_reference_not_found")
+        if resolution.status is AppointmentResolutionStatus.AMBIGUOUS:
+            options = tuple(
+                candidate.model_dump(mode="json") for candidate in resolution.candidates
+            )
+            selection_ids = frozenset(
+                UUID(candidate.appointment_id) for candidate in resolution.candidates
+            )
+            return tool_call, True, selection_ids, options
+        if resolution.appointment_id is None:
+            raise ToolRejectedError("appointment_reference_invalid")
+        return (
+            tool_call.model_copy(
+                update={"arguments": {"appointment_id": str(resolution.appointment_id)}}
+            ),
+            False,
+            frozenset(),
+            (),
+        )
+
+    @staticmethod
+    def _confirmation_options(pending: PendingConfirmation) -> list[AppointmentData]:
+        return [AppointmentData.model_validate(option) for option in pending.selection_options]
 
     @property
     def _provider_name(self) -> str:

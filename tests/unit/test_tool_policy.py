@@ -90,7 +90,7 @@ def test_ambiguous_operations_remain_pending_until_an_explicit_user_confirmation
     call = LLMToolCall(
         id="call-1",
         name="cancel_appointment",
-        arguments={"appointment_id": "appointment-1"},
+        arguments={"appointment_id": "bb77cff2-579f-4e1b-b16e-a1688c9c4cac"},
     )
 
     decision = policy.authorize(call, context, is_ambiguous=True)

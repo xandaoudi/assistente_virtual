@@ -148,7 +148,7 @@ async def test_financial_storage_failures_are_classified_without_exposing_databa
     assert "Almoço privado" not in str(record)
 
 
-def test_application_dependencies_register_only_financial_handlers(
+def test_application_dependencies_register_only_financial_and_appointment_handlers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     get_settings.cache_clear()
@@ -161,5 +161,8 @@ def test_application_dependencies_register_only_financial_handlers(
         "create_transaction",
         "list_transactions",
         "financial_summary",
+        "create_appointment",
+        "list_appointments",
+        "cancel_appointment",
     }
     get_settings.cache_clear()

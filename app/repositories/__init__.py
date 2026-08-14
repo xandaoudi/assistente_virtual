@@ -1,3 +1,8 @@
+from app.repositories.appointments import (
+    AppointmentAlreadyCancelledError,
+    AppointmentNotFoundError,
+    AppointmentRepository,
+)
 from app.repositories.base import RepositoryError
 from app.repositories.conversations import ConversationNotFoundError, ConversationRepository
 from app.repositories.messages import MessageRepository
@@ -11,6 +16,9 @@ from app.repositories.transactions import TransactionRepository, TransactionSumm
 from app.repositories.users import UserRepository
 
 __all__ = [
+    "AppointmentAlreadyCancelledError",
+    "AppointmentNotFoundError",
+    "AppointmentRepository",
     "ConversationNotFoundError",
     "ConversationRepository",
     "MessageRepository",

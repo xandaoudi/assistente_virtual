@@ -11,17 +11,19 @@ from app.repositories import (
     AppointmentRepository,
     ConversationRepository,
     MessageRepository,
+    ReminderRepository,
     ToolCallRepository,
     TransactionRepository,
     UserRepository,
 )
-from app.services import AppointmentService, FinancialService
+from app.services import AppointmentService, FinancialService, ReminderService
 from app.tools.appointments import AppointmentToolHandlers
 from app.tools.executor import ToolExecutor
 from app.tools.financial import FinancialToolHandlers
 from app.tools.observability import ToolObservability
 from app.tools.policy import ConversationContextValidator, PendingConfirmationStore, ToolPolicy
 from app.tools.registry import ToolRegistry
+from app.tools.reminders import ReminderToolHandlers
 
 pending_confirmation_store = PendingConfirmationStore()
 tool_observability = ToolObservability()
@@ -36,6 +38,7 @@ def get_assistant_service(
     financial_handlers = FinancialToolHandlers(FinancialService(TransactionRepository(session)))
     appointment_service = AppointmentService(AppointmentRepository(session))
     appointment_handlers = AppointmentToolHandlers(appointment_service)
+    reminder_handlers = ReminderToolHandlers(ReminderService(ReminderRepository(session)))
     return AssistantService(
         provider=get_llm_provider(),
         user_repository=UserRepository(session, timezone=settings.timezone),
@@ -54,7 +57,11 @@ def get_assistant_service(
         ),
         tool_executor=ToolExecutor(
             tool_registry,
-            handlers=financial_handlers.handlers() | appointment_handlers.handlers(),
+            handlers=(
+                financial_handlers.handlers()
+                | appointment_handlers.handlers()
+                | reminder_handlers.handlers()
+            ),
             observability=tool_observability,
         ),
         tool_call_repository=ToolCallRepository(session),

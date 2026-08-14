@@ -31,6 +31,11 @@ APPOINTMENT_TOOL_ARGUMENT_FIELDS = {
     "list_appointments": frozenset({"start_datetime", "end_datetime"}),
     "cancel_appointment": frozenset({"appointment_id"}),
 }
+REMINDER_TOOL_ARGUMENT_FIELDS = {
+    "create_reminder": frozenset({"scheduled_at"}),
+    "list_reminders": frozenset({"start_datetime", "end_datetime"}),
+    "cancel_reminder": frozenset({"reminder_id"}),
+}
 
 
 def sanitize_audit_payload(value: object) -> object:
@@ -98,9 +103,11 @@ def _is_sensitive_key(key: str) -> bool:
 
 def sanitize_tool_arguments(tool_name: str, arguments: dict[str, object]) -> dict[str, object]:
     sanitized = sanitize_audit_payload(arguments)
-    allowed_fields = FINANCIAL_TOOL_ARGUMENT_FIELDS.get(
-        tool_name
-    ) or APPOINTMENT_TOOL_ARGUMENT_FIELDS.get(tool_name)
+    allowed_fields = (
+        FINANCIAL_TOOL_ARGUMENT_FIELDS.get(tool_name)
+        or APPOINTMENT_TOOL_ARGUMENT_FIELDS.get(tool_name)
+        or REMINDER_TOOL_ARGUMENT_FIELDS.get(tool_name)
+    )
     if allowed_fields is None or not isinstance(sanitized, dict):
         return sanitized
     return {field: sanitized[field] for field in allowed_fields if field in sanitized}
@@ -114,6 +121,7 @@ def sanitize_tool_result(
     if (
         tool_name not in FINANCIAL_TOOL_ARGUMENT_FIELDS
         and tool_name not in APPOINTMENT_TOOL_ARGUMENT_FIELDS
+        and tool_name not in REMINDER_TOOL_ARGUMENT_FIELDS
     ):
         return sanitized
     if not isinstance(sanitized, dict):
@@ -135,11 +143,16 @@ def sanitize_tool_result(
         if isinstance(appointment_id, str):
             sanitized_result["result"] = {"data": {"appointment_id": appointment_id}}
         return sanitized_result
-    if tool_name == "list_appointments" and isinstance(data, dict):
+    if tool_name in {"list_appointments", "list_reminders"} and isinstance(data, dict):
         items = data.get("items")
         sanitized_result["result"] = {
             "data": {"item_count": len(items) if isinstance(items, list) else 0}
         }
+        return sanitized_result
+    if tool_name in {"create_reminder", "cancel_reminder"} and isinstance(data, dict):
+        reminder_id = data.get("reminder_id")
+        if isinstance(reminder_id, str):
+            sanitized_result["result"] = {"data": {"reminder_id": reminder_id}}
         return sanitized_result
     if tool_name == "create_transaction" and isinstance(data, dict):
         sanitized_result["result"] = {

@@ -20,6 +20,7 @@ from app.repositories import ConversationNotFoundError, RepositoryError
 from app.schemas.chat import ChatConfirmationResponse, ChatRequest, ChatResponse
 from app.schemas.health import HealthResponse
 from app.tools import ToolConfirmationError, ToolExecutionRejectedError, ToolPolicyError
+from app.workers import create_reminder_scheduler
 
 APP_NAME = "Assistente Virtual Pessoal"
 APP_VERSION = "0.1.0"
@@ -28,15 +29,20 @@ APP_VERSION = "0.1.0"
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
+    reminder_scheduler = create_reminder_scheduler(settings)
     try:
         if settings.llm_provider is not None:
             get_llm_provider()
+        reminder_scheduler.start()
         yield
     finally:
         try:
-            await close_llm_provider()
+            reminder_scheduler.shutdown()
         finally:
-            dispose_engine()
+            try:
+                await close_llm_provider()
+            finally:
+                dispose_engine()
 
 
 def create_app() -> FastAPI:

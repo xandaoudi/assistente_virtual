@@ -26,7 +26,7 @@ from app.services import (
 from app.tools.executor import ToolExecutor, ToolTransientError
 from app.tools.policy import PendingConfirmationStore, ToolConfirmationError, ToolPolicy
 from app.tools.registry import ToolRegistry
-from app.tools.schemas import AppointmentData, FinancialSummaryResult
+from app.tools.schemas import AppointmentData, FinancialSummaryResult, ReminderData
 
 
 class FakeLLMProvider(LLMProvider):
@@ -441,6 +441,88 @@ async def test_receive_message_returns_a_final_response_after_a_safe_tool_failur
     ]
     assert messages.create.call_args_list[-1].args[1] is MessageRole.ASSISTANT
     handler.assert_called_once()
+
+
+async def test_receive_message_persists_a_complete_reminder_creation_cycle() -> None:
+    provider = SequencedLLMProvider(
+        [
+            LLMResponse(
+                tool_call=LLMToolCall(
+                    id="call-1",
+                    name="create_reminder",
+                    arguments={
+                        "title": "Ligar para João",
+                        "description": "Informação privada",
+                        "scheduled_at": "2026-08-20T08:00:00-03:00",
+                    },
+                ),
+                provider="fake",
+                model="fake-model",
+            ),
+            LLMResponse(text="Lembrete criado.", provider="fake", model="fake-model"),
+        ]
+    )
+    reminder_handler = MagicMock(
+        return_value=ReminderData(
+            reminder_id="reminder-1",
+            title="Ligar para João",
+            scheduled_at="2026-08-20T08:00:00-03:00",
+            status="pending",
+        )
+    )
+    service, messages, audit_calls, _ = create_tool_enabled_service(
+        provider,
+        MagicMock(),
+        additional_handlers={"create_reminder": reminder_handler},
+    )
+
+    response = await service.receive_message("Crie um lembrete.")
+
+    assert response.response == "Lembrete criado."
+    assert isinstance(provider.requests[1].messages[-1], LLMToolResultMessage)
+    assert provider.requests[1].messages[-1].result.status == "success"
+    assert [call.args[1] for call in messages.create.call_args_list] == [
+        MessageRole.USER,
+        MessageRole.TOOL,
+        MessageRole.ASSISTANT,
+    ]
+    assert [call.kwargs["status"] for call in audit_calls.create.call_args_list] == [
+        ToolCallStatus.ATTEMPTED,
+        ToolCallStatus.SUCCESS,
+    ]
+    reminder_handler.assert_called_once()
+
+
+async def test_receive_message_keeps_cancel_reminder_unavailable_without_corrupting_the_cycle() -> (
+    None
+):
+    provider = SequencedLLMProvider(
+        [
+            LLMResponse(
+                tool_call=LLMToolCall(
+                    id="call-1",
+                    name="cancel_reminder",
+                    arguments={"reminder_id": "bb77cff2-579f-4e1b-b16e-a1688c9c4cac"},
+                ),
+                provider="fake",
+                model="fake-model",
+            ),
+            LLMResponse(text="Cancelamento indisponível.", provider="fake", model="fake-model"),
+        ]
+    )
+    service, messages, audit_calls, _ = create_tool_enabled_service(provider, MagicMock())
+
+    response = await service.receive_message("Cancele o lembrete.")
+
+    assert response.response == "Cancelamento indisponível."
+    assert isinstance(provider.requests[1].messages[-1], LLMToolResultMessage)
+    assert provider.requests[1].messages[-1].result.status == "error"
+    assert provider.requests[1].messages[-1].result.result["error"]["code"] == "tool_unavailable"
+    assert [call.kwargs["status"] for call in audit_calls.create.call_args_list] == [
+        ToolCallStatus.ATTEMPTED,
+        ToolCallStatus.ERROR,
+    ]
+    assert messages.create.call_args_list[-1].args[1] is MessageRole.ASSISTANT
 
 
 async def test_receive_message_stops_an_invalid_tool_chain_without_executing_a_second_tool() -> (

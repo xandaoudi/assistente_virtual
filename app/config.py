@@ -35,6 +35,9 @@ class Settings(BaseSettings):
 
     telegram_bot_token: SecretStr | None = None
     telegram_allowed_user_id: int | None = None
+    reminder_notification_adapter: Literal["fake"] = "fake"
+    reminder_scheduler_enabled: bool = False
+    reminder_scheduler_interval_seconds: int = Field(default=60, ge=10, le=3600)
     llm_provider: Literal["gemini"] | None = None
     llm_model: str | None = None
     llm_api_key: SecretStr | None = None

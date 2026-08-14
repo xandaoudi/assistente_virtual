@@ -11,3 +11,4 @@ def test_assistant_core_does_not_import_the_gemini_sdk() -> None:
 
     assert "google.genai" not in assistant_source
     assert "app.llm.gemini" not in assistant_source
+    assert "telegram" not in assistant_source.casefold()

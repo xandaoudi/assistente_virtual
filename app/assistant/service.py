@@ -34,7 +34,6 @@ from app.tools.policy import (
     PendingConfirmation,
     ToolCallContext,
     ToolPolicy,
-    ToolPolicyClass,
     ToolPolicyError,
     ToolPolicyStatus,
     ToolRejectedError,
@@ -540,7 +539,7 @@ class AssistantService:
         tool_call,
         user_id: UUID,
     ) -> tuple[object, bool, frozenset[UUID], tuple[dict[str, object], ...]]:
-        is_ambiguous = self._tool_policy.classify(tool_call.name) is ToolPolicyClass.AMBIGUOUS
+        is_ambiguous = tool_call.name == "cancel_appointment"
         if tool_call.name != "cancel_appointment" or self._appointment_service is None:
             return tool_call, is_ambiguous, frozenset(), ()
         try:

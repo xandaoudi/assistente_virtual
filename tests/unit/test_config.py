@@ -17,6 +17,9 @@ def test_settings_uses_default_values(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.log_level == "INFO"
     assert settings.database_url_string == VALID_DATABASE_URL
     assert settings.telegram_bot_token is None
+    assert settings.reminder_notification_adapter == "fake"
+    assert settings.reminder_scheduler_enabled is False
+    assert settings.reminder_scheduler_interval_seconds == 60
     assert settings.llm_api_key is None
     assert settings.llm_timeout_seconds == 30
     assert settings.conversation_context_message_limit == 20
@@ -29,6 +32,9 @@ def test_settings_reads_environment_overrides(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("TIMEZONE", "Europe/Lisbon")
     monkeypatch.setenv("LOG_LEVEL", "debug")
     monkeypatch.setenv("TELEGRAM_ALLOWED_USER_ID", "123456")
+    monkeypatch.setenv("REMINDER_NOTIFICATION_ADAPTER", "fake")
+    monkeypatch.setenv("REMINDER_SCHEDULER_ENABLED", "true")
+    monkeypatch.setenv("REMINDER_SCHEDULER_INTERVAL_SECONDS", "120")
     monkeypatch.setenv("LLM_PROVIDER", "GEMINI")
     monkeypatch.setenv("LLM_MODEL", "gemini-test")
     monkeypatch.setenv("LLM_API_KEY", "test-api-key")
@@ -42,6 +48,9 @@ def test_settings_reads_environment_overrides(monkeypatch: pytest.MonkeyPatch) -
     assert settings.timezone == "Europe/Lisbon"
     assert settings.log_level == "DEBUG"
     assert settings.telegram_allowed_user_id == 123456
+    assert settings.reminder_notification_adapter == "fake"
+    assert settings.reminder_scheduler_enabled is True
+    assert settings.reminder_scheduler_interval_seconds == 120
     assert settings.llm_provider == "gemini"
     assert settings.llm_model == "gemini-test"
     assert settings.llm_api_key is not None

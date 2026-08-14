@@ -8,6 +8,7 @@ from app.models.conversation import (
     ToolCallStatus,
     User,
 )
+from app.models.reminders import Reminder, ReminderStatus
 from app.models.transactions import Transaction, TransactionType
 
 __all__ = [
@@ -17,6 +18,8 @@ __all__ = [
     "Conversation",
     "Message",
     "MessageRole",
+    "Reminder",
+    "ReminderStatus",
     "ToolCall",
     "ToolCallStatus",
     "Transaction",

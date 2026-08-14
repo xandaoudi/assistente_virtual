@@ -2,10 +2,10 @@
 
 ## Estado atual
 
-O projeto entrega a Sprint 4 do MVP: API FastAPI, PostgreSQL, migrations,
-conversas persistidas, integração substituível com Gemini, tool calling seguro e
-registro financeiro. O endpoint interno `POST /api/v1/chat` permite iniciar e
-continuar conversas e executar apenas tools autorizadas.
+O projeto entrega a Sprint 5 do MVP: API FastAPI, PostgreSQL, migrations,
+conversas persistidas, integração substituível com Gemini, tool calling seguro,
+registro financeiro e agenda. O endpoint interno `POST /api/v1/chat` permite
+iniciar e continuar conversas e executar apenas tools autorizadas.
 
 O ponto de entrada da API é `app.main:app`.
 
@@ -188,7 +188,9 @@ operações com efeito persistente.
 
 As operações ambíguas `cancel_appointment`, `cancel_reminder` e
 `mark_bill_as_paid` ficam pendentes. Para confirmá-las, envie `confirmar` ou
-`confirmo` junto com o `conversation_id` e o `confirmation_id` recebidos:
+`confirmo` junto com o `conversation_id` e o `confirmation_id` recebidos. Um
+cancelamento de agenda com mais de um candidato exige também um
+`selected_appointment_id` retornado em `options`.
 
 ```json
 {
@@ -205,16 +207,75 @@ Somente as doze tools da allowlist da SPEC são declaradas ao provider:
 `financial_summary`. Shell, SQL arbitrário, PIX, transferência, pagamento
 bancário e compras não são expostos nem executáveis.
 
-Nesta Sprint 4, somente `create_transaction`, `list_transactions` e
-`financial_summary` possuem handler e persistência. Agenda, lembretes e contas
-continuam sem regras de negócio ou persistência; uma chamada autorizada sem handler
-recebe uma resposta controlada de indisponibilidade.
+Nesta Sprint 5, `create_appointment`, `list_appointments` e
+`cancel_appointment`, além das três tools financeiras, possuem handler e
+persistência. Lembretes e contas continuam indisponíveis; uma chamada autorizada
+sem handler recebe uma resposta controlada de indisponibilidade.
 
 Toda tentativa gera audit log com usuário interno, conversa, tool, status,
 duração, classificação de falha e `request_id`. Os logs e as respostas HTTP não
 incluem argumentos completos, resultados integrais, prompts, chaves, tokens ou
 senhas. As métricas em processo contabilizam chamadas, recusas, confirmações
 pendentes, falhas e duração acumulada.
+
+## Agenda pelo chat interno
+
+Agenda também é solicitada em linguagem natural por `POST /api/v1/chat`; não há
+endpoint público separado para compromissos. As datas enviadas às tools são
+absolutas, possuem timezone e são normalizadas para `America/Sao_Paulo`. O título
+e o local aceitam até 255 caracteres, o fim, quando informado, deve ser posterior
+ao início, e datas relativas não chegam ao domínio de agenda.
+
+Com Gemini configurado, estes exemplos usam o mesmo cabeçalho de correlação:
+
+```powershell
+$headers = @{ "X-Request-ID" = [guid]::NewGuid().ToString() }
+
+$appointment = Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Headers $headers `
+  -Body '{"message":"Crie uma consulta com o dentista em 20 de agosto às 9h."}'
+
+$conversationId = $appointment.conversation_id
+
+Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Headers $headers `
+  -Body (@{ message = "Liste meus compromissos desta semana."; conversation_id = $conversationId } | ConvertTo-Json)
+```
+
+Ao cancelar uma referência ambígua, a API responde com
+`status: "pending_confirmation"`, `conversation_id`, `confirmation_id` e opções
+seguras contendo apenas `appointment_id`, título e início. Escolha uma dessas
+opções e envie uma confirmação explícita:
+
+```powershell
+$pending = Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Headers $headers `
+  -Body (@{ message = "Cancele o dentista."; conversation_id = $conversationId } | ConvertTo-Json)
+
+$confirmation = @{
+  message = "confirmo"
+  conversation_id = $pending.conversation_id
+  confirmation_id = $pending.confirmation_id
+  selected_appointment_id = $pending.options[0].appointment_id
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Headers $headers `
+  -Body $confirmation
+```
+
+Uma seleção inválida, expirada ou pertencente a outra conversa ou usuário retorna
+erro seguro sem cancelar nenhum compromisso. A API não cria lembretes, não oferece
+recorrência e não integra Google Calendar, Outlook Calendar ou qualquer calendário
+externo nesta sprint.
 
 ## Finanças pelo chat interno
 
@@ -327,7 +388,7 @@ testes locais ou pipelines sem cofre de segredos.
 
 ## Fora do escopo atual
 
-- regras de negócio e persistência de agenda, lembretes e contas;
+- lembretes, contas, recorrência e integrações com calendários externos;
 - Telegram e integrações externas além do Gemini;
 - autenticação de usuários finais e interface gráfica;
 - PIX, transferência, pagamento bancário, compras, shell, SQL arbitrário,

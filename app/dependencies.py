@@ -8,13 +8,15 @@ from app.config import get_settings
 from app.database import get_db_session
 from app.llm.router import get_llm_provider
 from app.repositories import (
+    AppointmentRepository,
     ConversationRepository,
     MessageRepository,
     ToolCallRepository,
     TransactionRepository,
     UserRepository,
 )
-from app.services import FinancialService
+from app.services import AppointmentService, FinancialService
+from app.tools.appointments import AppointmentToolHandlers
 from app.tools.executor import ToolExecutor
 from app.tools.financial import FinancialToolHandlers
 from app.tools.observability import ToolObservability
@@ -32,6 +34,8 @@ def get_assistant_service(
     conversation_repository = ConversationRepository(session)
     tool_registry = ToolRegistry()
     financial_handlers = FinancialToolHandlers(FinancialService(TransactionRepository(session)))
+    appointment_service = AppointmentService(AppointmentRepository(session))
+    appointment_handlers = AppointmentToolHandlers(appointment_service)
     return AssistantService(
         provider=get_llm_provider(),
         user_repository=UserRepository(session, timezone=settings.timezone),
@@ -50,9 +54,10 @@ def get_assistant_service(
         ),
         tool_executor=ToolExecutor(
             tool_registry,
-            handlers=financial_handlers.handlers(),
+            handlers=financial_handlers.handlers() | appointment_handlers.handlers(),
             observability=tool_observability,
         ),
         tool_call_repository=ToolCallRepository(session),
         tool_observability=tool_observability,
+        appointment_service=appointment_service,
     )

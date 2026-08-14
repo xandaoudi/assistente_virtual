@@ -12,6 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 if TYPE_CHECKING:
+    from app.models.appointments import Appointment
     from app.models.transactions import Transaction
 
 INTERNAL_USER_ID = uuid5(NAMESPACE_URL, "assistente-virtual:internal-user")
@@ -52,6 +53,9 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
     transactions: Mapped[list[Transaction]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
+    appointments: Mapped[list[Appointment]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
 

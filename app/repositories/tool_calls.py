@@ -26,6 +26,11 @@ FINANCIAL_TOOL_ARGUMENT_FIELDS = {
 FINANCIAL_TRANSACTION_RESULT_FIELDS = frozenset(
     {"transaction_id", "type", "amount", "category", "occurred_at"}
 )
+APPOINTMENT_TOOL_ARGUMENT_FIELDS = {
+    "create_appointment": frozenset({"start_datetime", "end_datetime"}),
+    "list_appointments": frozenset({"start_datetime", "end_datetime"}),
+    "cancel_appointment": frozenset({"appointment_id"}),
+}
 
 
 def sanitize_audit_payload(value: object) -> object:
@@ -93,13 +98,12 @@ def _is_sensitive_key(key: str) -> bool:
 
 def sanitize_tool_arguments(tool_name: str, arguments: dict[str, object]) -> dict[str, object]:
     sanitized = sanitize_audit_payload(arguments)
-    if tool_name not in FINANCIAL_TOOL_ARGUMENT_FIELDS or not isinstance(sanitized, dict):
+    allowed_fields = FINANCIAL_TOOL_ARGUMENT_FIELDS.get(
+        tool_name
+    ) or APPOINTMENT_TOOL_ARGUMENT_FIELDS.get(tool_name)
+    if allowed_fields is None or not isinstance(sanitized, dict):
         return sanitized
-    return {
-        field: sanitized[field]
-        for field in FINANCIAL_TOOL_ARGUMENT_FIELDS[tool_name]
-        if field in sanitized
-    }
+    return {field: sanitized[field] for field in allowed_fields if field in sanitized}
 
 
 def sanitize_tool_result(
@@ -107,7 +111,12 @@ def sanitize_tool_result(
     result: dict[str, object],
 ) -> dict[str, object]:
     sanitized = sanitize_audit_payload(result)
-    if tool_name not in FINANCIAL_TOOL_ARGUMENT_FIELDS or not isinstance(sanitized, dict):
+    if (
+        tool_name not in FINANCIAL_TOOL_ARGUMENT_FIELDS
+        and tool_name not in APPOINTMENT_TOOL_ARGUMENT_FIELDS
+    ):
+        return sanitized
+    if not isinstance(sanitized, dict):
         return sanitized
     status = sanitized.get("status")
     result_payload = sanitized.get("result")
@@ -121,6 +130,17 @@ def sanitize_tool_result(
         }
         return sanitized_result
     data = result_payload.get("data")
+    if tool_name in {"create_appointment", "cancel_appointment"} and isinstance(data, dict):
+        appointment_id = data.get("appointment_id")
+        if isinstance(appointment_id, str):
+            sanitized_result["result"] = {"data": {"appointment_id": appointment_id}}
+        return sanitized_result
+    if tool_name == "list_appointments" and isinstance(data, dict):
+        items = data.get("items")
+        sanitized_result["result"] = {
+            "data": {"item_count": len(items) if isinstance(items, list) else 0}
+        }
+        return sanitized_result
     if tool_name == "create_transaction" and isinstance(data, dict):
         sanitized_result["result"] = {
             "data": {

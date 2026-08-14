@@ -29,13 +29,13 @@ def test_migrations_apply_idempotently_to_postgresql(monkeypatch: pytest.MonkeyP
     try:
         command.upgrade(config, "head")
         command.upgrade(config, "head")
-        command.downgrade(config, "20260813_01")
+        command.downgrade(config, "20260814_04")
         command.upgrade(config, "head")
 
         engine = create_engine(database_url)
         with engine.connect() as connection:
             migration_context = MigrationContext.configure(connection)
-            assert migration_context.get_current_revision() == "20260814_04"
+            assert migration_context.get_current_revision() == "20260814_05"
             inspector = inspect(connection)
             assert "transactions" in inspector.get_table_names()
             assert {index["name"] for index in inspector.get_indexes("transactions")} == {
@@ -45,6 +45,14 @@ def test_migrations_apply_idempotently_to_postgresql(monkeypatch: pytest.MonkeyP
                 "ix_transactions_user_id",
             }
             assert inspector.get_foreign_keys("transactions")[0]["referred_table"] == "users"
+            assert "appointments" in inspector.get_table_names()
+            assert {index["name"] for index in inspector.get_indexes("appointments")} == {
+                "ix_appointments_end_at",
+                "ix_appointments_start_at",
+                "ix_appointments_status",
+                "ix_appointments_user_id",
+            }
+            assert inspector.get_foreign_keys("appointments")[0]["referred_table"] == "users"
         engine.dispose()
     finally:
         dispose_engine()

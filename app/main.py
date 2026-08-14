@@ -113,6 +113,7 @@ async def chat(
         conversation_id=payload.conversation_id,
         request_id=request.state.request_id,
         confirmation_id=payload.confirmation_id,
+        selected_appointment_id=payload.selected_appointment_id,
     )
     if result.status == "pending_confirmation":
         if result.confirmation_id is None:
@@ -121,6 +122,7 @@ async def chat(
             conversation_id=result.conversation_id,
             confirmation_id=result.confirmation_id,
             response=result.response,
+            options=result.confirmation_options,
         )
     return ChatResponse(conversation_id=result.conversation_id, response=result.response)
 

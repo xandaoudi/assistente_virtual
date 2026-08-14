@@ -3,35 +3,114 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.finance import FINANCIAL_CATEGORIES, TRANSACTION_TYPES
 
+APPOINTMENT_TIMEZONE = ZoneInfo("America/Sao_Paulo")
 
-class AppointmentData(BaseModel):
-    appointment_id: str = Field(min_length=1)
-    title: str = Field(min_length=1)
+
+class AppointmentSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("title", "appointment_id", mode="before", check_fields=False)
+    @classmethod
+    def normalize_required_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.strip()
+        if not value:
+            raise ValueError("O campo de texto não pode estar vazio.")
+        return value
+
+    @field_validator("description", "location", mode="before", check_fields=False)
+    @classmethod
+    def normalize_optional_text(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            value = value.strip()
+        if not value:
+            raise ValueError("O campo de texto não pode estar vazio.")
+        return value
+
+    @field_validator("start_datetime", "end_datetime", mode="after", check_fields=False)
+    @classmethod
+    def normalize_datetime(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("A data deve incluir timezone.")
+        return value.astimezone(APPOINTMENT_TIMEZONE)
+
+
+class AppointmentData(AppointmentSchema):
+    appointment_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=255)
     start_datetime: datetime
-    end_datetime: datetime | None = None
-    location: str | None = None
 
 
-class CreateAppointmentArguments(BaseModel):
-    title: str = Field(min_length=1)
+class CreateAppointmentArguments(AppointmentSchema):
+    title: str = Field(min_length=1, max_length=255)
     start_datetime: datetime
     description: str | None = None
     end_datetime: datetime | None = None
-    location: str | None = None
+    location: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def validate_datetime_range(self) -> "CreateAppointmentArguments":
+        if self.end_datetime is not None and self.end_datetime <= self.start_datetime:
+            raise ValueError("A data final deve ser posterior à data inicial.")
+        return self
 
 
-class ListAppointmentsArguments(BaseModel):
+class ListAppointmentsArguments(AppointmentSchema):
     start_datetime: datetime
     end_datetime: datetime | None = None
 
+    @model_validator(mode="after")
+    def validate_datetime_range(self) -> "ListAppointmentsArguments":
+        if self.end_datetime is not None and self.end_datetime <= self.start_datetime:
+            raise ValueError("A data final deve ser posterior à data inicial.")
+        return self
 
-class CancelAppointmentArguments(BaseModel):
-    appointment_id: str = Field(min_length=1)
+
+class CancelAppointmentArguments(AppointmentSchema):
+    appointment_id: UUID | None = None
+    reference_title: str | None = Field(default=None, max_length=255)
+    start_datetime: datetime | None = None
+    end_datetime: datetime | None = None
+
+    @field_validator("reference_title", mode="before")
+    @classmethod
+    def normalize_reference_title(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            value = value.strip()
+        if not value:
+            raise ValueError("A referência do compromisso não pode estar vazia.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_reference(self) -> "CancelAppointmentArguments":
+        has_reference = self.reference_title is not None
+        has_interval = self.start_datetime is not None or self.end_datetime is not None
+        if self.appointment_id is not None:
+            if has_reference or has_interval:
+                raise ValueError("O cancelamento deve usar um identificador ou uma referência.")
+            return self
+        if not has_reference:
+            raise ValueError("O cancelamento exige um identificador ou uma referência.")
+        if self.start_datetime is None and self.end_datetime is None:
+            return self
+        if self.start_datetime is None or self.end_datetime is None:
+            raise ValueError("O intervalo de referência deve possuir início e fim.")
+        if self.end_datetime <= self.start_datetime:
+            raise ValueError("A data final deve ser posterior à data inicial.")
+        return self
 
 
 class AppointmentListResult(BaseModel):

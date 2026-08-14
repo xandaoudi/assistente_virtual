@@ -18,6 +18,11 @@ from app.llm.base import (
 )
 from app.models import Conversation, Message, MessageRole, ToolCallStatus, User
 from app.repositories import ConversationNotFoundError
+from app.services import (
+    AppointmentReferenceResolution,
+    AppointmentResolutionStatus,
+    AppointmentService,
+)
 from app.tools.executor import ToolExecutor, ToolTransientError
 from app.tools.policy import PendingConfirmationStore, ToolConfirmationError, ToolPolicy
 from app.tools.registry import ToolRegistry
@@ -171,6 +176,7 @@ def create_tool_enabled_service(
     provider: LLMProvider,
     handler: MagicMock,
     additional_handlers: dict[str, MagicMock] | None = None,
+    appointment_service: MagicMock | None = None,
 ) -> tuple[AssistantService, MagicMock, MagicMock, Conversation]:
     user = User(id=uuid4(), name="Usuario interno")
     conversation = Conversation(id=uuid4(), user_id=user.id)
@@ -211,6 +217,7 @@ def create_tool_enabled_service(
         tool_call_repository=audit_calls,
         clock=lambda: datetime(2026, 8, 13, 9, 0, tzinfo=ZoneInfo("America/Sao_Paulo")),
         request_id_factory=lambda: "request-id",
+        appointment_service=appointment_service,
     )
     return service, messages, audit_calls, conversation
 
@@ -222,7 +229,7 @@ async def test_receive_message_requires_a_matching_confirmation_before_an_ambigu
                 tool_call=LLMToolCall(
                     id="call-1",
                     name="cancel_appointment",
-                    arguments={"appointment_id": "appointment-1"},
+                    arguments={"appointment_id": "bb77cff2-579f-4e1b-b16e-a1688c9c4cac"},
                 ),
                 provider="fake",
                 model="fake-model",
@@ -270,10 +277,91 @@ async def test_receive_message_requires_a_matching_confirmation_before_an_ambigu
     cancel_handler.assert_called_once()
     assert [call.kwargs["status"] for call in audit_calls.create.call_args_list] == [
         ToolCallStatus.PENDING_CONFIRMATION,
+        ToolCallStatus.REJECTED,
         ToolCallStatus.ATTEMPTED,
         ToolCallStatus.SUCCESS,
     ]
     assert provider.requests[1].tools == []
+
+
+async def test_appointment_ambiguity_requires_a_safe_selection_before_confirmation() -> None:
+    first_id = uuid4()
+    second_id = uuid4()
+    provider = SequencedLLMProvider(
+        [
+            LLMResponse(
+                tool_call=LLMToolCall(
+                    id="call-1",
+                    name="cancel_appointment",
+                    arguments={"reference_title": "Dentista"},
+                ),
+                provider="fake",
+                model="fake-model",
+            ),
+            LLMResponse(text="O compromisso foi cancelado.", provider="fake", model="fake-model"),
+        ]
+    )
+    appointment_service = MagicMock(spec=AppointmentService)
+    appointment_service.resolve_cancellation.return_value = AppointmentReferenceResolution(
+        AppointmentResolutionStatus.AMBIGUOUS,
+        (
+            AppointmentData(
+                appointment_id=str(first_id),
+                title="Dentista",
+                start_datetime="2026-08-20T15:00:00-03:00",
+            ),
+            AppointmentData(
+                appointment_id=str(second_id),
+                title="Dentista",
+                start_datetime="2026-08-21T15:00:00-03:00",
+            ),
+        ),
+    )
+    cancel_handler = MagicMock(
+        return_value=AppointmentData(
+            appointment_id=str(second_id),
+            title="Dentista",
+            start_datetime="2026-08-21T15:00:00-03:00",
+        )
+    )
+    service, _, audit_calls, conversation = create_tool_enabled_service(
+        provider,
+        MagicMock(),
+        additional_handlers={"cancel_appointment": cancel_handler},
+        appointment_service=appointment_service,
+    )
+
+    pending = await service.receive_message("Cancele o dentista")
+
+    assert pending.status == "pending_confirmation"
+    assert [option.appointment_id for option in pending.confirmation_options] == [
+        str(first_id),
+        str(second_id),
+    ]
+    with pytest.raises(ToolConfirmationError):
+        await service.receive_message(
+            "confirmo",
+            conversation_id=conversation.id,
+            confirmation_id=pending.confirmation_id,
+            selected_appointment_id=uuid4(),
+        )
+    cancel_handler.assert_not_called()
+
+    completed = await service.receive_message(
+        "confirmar",
+        conversation_id=conversation.id,
+        confirmation_id=pending.confirmation_id,
+        selected_appointment_id=second_id,
+    )
+
+    assert completed.response == "O compromisso foi cancelado."
+    assert cancel_handler.call_args.args[0].arguments.appointment_id == second_id
+    assert [call.kwargs["status"] for call in audit_calls.create.call_args_list] == [
+        ToolCallStatus.PENDING_CONFIRMATION,
+        ToolCallStatus.REJECTED,
+        ToolCallStatus.ATTEMPTED,
+        ToolCallStatus.SUCCESS,
+    ]
 
 
 async def test_receive_message_executes_one_validated_tool_and_persists_the_final_response() -> (

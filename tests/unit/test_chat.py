@@ -8,7 +8,7 @@ from app.config import get_settings
 from app.dependencies import get_assistant_service
 from app.llm.base import LLMRateLimitError, LLMTimeoutError, LLMUnavailableError
 from app.main import create_app
-from app.repositories import ConversationNotFoundError
+from app.repositories import ConversationNotFoundError, RepositoryError
 from app.tools import ToolConfirmationError, ToolExecutionRejectedError, ToolPolicyError
 
 VALID_DATABASE_URL = "postgresql+psycopg://app:password@localhost:5432/assistente_virtual"
@@ -220,6 +220,7 @@ async def test_chat_rejects_message_above_configured_limit(monkeypatch: pytest.M
         (LLMTimeoutError("api-key"), 504),
         (ToolPolicyError("invalid_tool_arguments"), 422),
         (ToolExecutionRejectedError("tool_unavailable"), 422),
+        (RepositoryError("postgresql://app:secret@database"), 500),
         (RuntimeError("api-key prompt-interno"), 500),
     ],
 )
@@ -255,3 +256,6 @@ async def test_chat_is_documented_in_openapi(monkeypatch: pytest.MonkeyPatch) ->
     references = {entry["$ref"] for entry in schema["anyOf"]}
     assert any(reference.endswith("/ChatResponse") for reference in references)
     assert any(reference.endswith("/ChatConfirmationResponse") for reference in references)
+    assert (
+        operation["responses"]["500"]["description"] == "Não foi possível processar a solicitação."
+    )

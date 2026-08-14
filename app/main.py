@@ -64,6 +64,7 @@ def create_app() -> FastAPI:
             409: {"description": "Confirmação inválida ou indisponível."},
             422: {"description": "Solicitação de ferramenta inválida."},
             429: {"description": "Limite do provider excedido."},
+            500: {"description": "Não foi possível processar a solicitação."},
             502: {"description": "Falha ao comunicar com o provider."},
             503: {"description": "Provider indisponível."},
             504: {"description": "Timeout do provider."},

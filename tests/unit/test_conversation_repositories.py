@@ -21,6 +21,8 @@ from app.repositories import (
     ToolCallRepository,
     UserRepository,
     sanitize_audit_payload,
+    sanitize_tool_arguments,
+    sanitize_tool_result,
 )
 
 
@@ -157,7 +159,7 @@ def test_tool_call_repository_sanitizes_payloads_and_persists_auditable_status()
     assert tool_call.duration_ms == 15
     assert tool_call.request_id == "request-id"
     assert tool_call.failure_classification == "permanent"
-    assert tool_call.arguments == {"amount": "85.00", "nested": {"category": "alimentacao"}}
+    assert tool_call.arguments == {"amount": "85.00"}
     assert tool_call.result == {"data": {"transaction_id": "transaction-1"}}
     assert "must-not-persist" not in json.dumps(
         {"arguments": tool_call.arguments, "result": tool_call.result}
@@ -233,3 +235,68 @@ def test_audit_payload_sanitizer_removes_sensitive_values_recursively() -> None:
     sanitized = sanitize_audit_payload(payload)
 
     assert sanitized == {"details": [{"value": 1}], "safe": True}
+
+
+def test_financial_audit_payloads_keep_only_allowed_fields() -> None:
+    arguments = sanitize_tool_arguments(
+        "create_transaction",
+        {
+            "type": "expense",
+            "amount": "85.00",
+            "description": "Almoço privado",
+            "category": "alimentacao",
+            "occurred_at": "2026-08-13T12:00:00-03:00",
+            "token": "must-not-persist",
+        },
+    )
+    transaction_result = sanitize_tool_result(
+        "create_transaction",
+        {
+            "status": "success",
+            "result": {
+                "data": {
+                    "transaction_id": "transaction-1",
+                    "type": "expense",
+                    "amount": "85.00",
+                    "description": "Almoço privado",
+                    "category": "alimentacao",
+                    "occurred_at": "2026-08-13T15:00:00Z",
+                }
+            },
+        },
+    )
+    list_result = sanitize_tool_result(
+        "list_transactions",
+        {"status": "success", "result": {"data": {"items": [{"amount": "85.00"}]}}},
+    )
+    summary_result = sanitize_tool_result(
+        "financial_summary",
+        {
+            "status": "success",
+            "result": {"data": {"income_total": "100.00", "expense_total": "85.00"}},
+        },
+    )
+
+    assert arguments == {
+        "type": "expense",
+        "amount": "85.00",
+        "category": "alimentacao",
+        "occurred_at": "2026-08-13T12:00:00-03:00",
+    }
+    assert transaction_result == {
+        "status": "success",
+        "result": {
+            "data": {
+                "transaction_id": "transaction-1",
+                "type": "expense",
+                "amount": "85.00",
+                "category": "alimentacao",
+                "occurred_at": "2026-08-13T15:00:00Z",
+            }
+        },
+    }
+    assert list_result == {"status": "success", "result": {"data": {"item_count": 1}}}
+    assert summary_result == {
+        "status": "success",
+        "result": {"data": {"summary_available": True}},
+    }

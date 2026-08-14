@@ -2,10 +2,10 @@
 
 ## Estado atual
 
-O projeto entrega a Sprint 3 do MVP: API FastAPI, PostgreSQL, migrations,
-conversas persistidas, integração substituível com Gemini e infraestrutura de
-tool calling seguro. O endpoint interno `POST /api/v1/chat` permite iniciar e
-continuar conversas, solicitar confirmações e executar apenas tools autorizadas.
+O projeto entrega a Sprint 4 do MVP: API FastAPI, PostgreSQL, migrations,
+conversas persistidas, integração substituível com Gemini, tool calling seguro e
+registro financeiro. O endpoint interno `POST /api/v1/chat` permite iniciar e
+continuar conversas e executar apenas tools autorizadas.
 
 O ponto de entrada da API é `app.main:app`.
 
@@ -174,6 +174,7 @@ um UUID válido, a API cria um novo identificador de correlação.
 | Timeout do provider | 504 |
 | Confirmação inválida ou indisponível | 409 |
 | Solicitação de tool inválida ou indisponível | 422 |
+| Falha interna de persistência | 500 |
 
 As respostas de erro são intencionalmente genéricas. Consulte os logs da API
 usando o `X-Request-ID` para diagnóstico.
@@ -204,16 +205,67 @@ Somente as doze tools da allowlist da SPEC são declaradas ao provider:
 `financial_summary`. Shell, SQL arbitrário, PIX, transferência, pagamento
 bancário e compras não são expostos nem executáveis.
 
-As tools de domínio ainda não possuem regras de negócio ou persistência nesta
-sprint. Agenda, lembretes, contas e finanças serão implementados nas Sprints 4
-a 7; por enquanto, uma chamada autorizada sem handler recebe uma resposta
-controlada de indisponibilidade.
+Nesta Sprint 4, somente `create_transaction`, `list_transactions` e
+`financial_summary` possuem handler e persistência. Agenda, lembretes e contas
+continuam sem regras de negócio ou persistência; uma chamada autorizada sem handler
+recebe uma resposta controlada de indisponibilidade.
 
 Toda tentativa gera audit log com usuário interno, conversa, tool, status,
 duração, classificação de falha e `request_id`. Os logs e as respostas HTTP não
 incluem argumentos completos, resultados integrais, prompts, chaves, tokens ou
 senhas. As métricas em processo contabilizam chamadas, recusas, confirmações
 pendentes, falhas e duração acumulada.
+
+## Finanças pelo chat interno
+
+As operações financeiras são solicitadas em linguagem natural pelo mesmo endpoint
+`POST /api/v1/chat`; não existem endpoints públicos para criar ou alterar
+transações diretamente. A chave do Gemini fica somente no `.env` do servidor e não
+é enviada nas requisições abaixo.
+
+```powershell
+$headers = @{ "X-Request-ID" = [guid]::NewGuid().ToString() }
+
+Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Headers $headers `
+  -Body '{"message":"Gastei R$ 92 no supermercado."}'
+
+Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Headers $headers `
+  -Body '{"message":"Recebi R$ 5000 de salário."}'
+
+Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Headers $headers `
+  -Body '{"message":"Liste minhas transações deste mês."}'
+
+Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8000/api/v1/chat `
+  -ContentType "application/json" `
+  -Headers $headers `
+  -Body '{"message":"Qual é o meu resumo financeiro deste mês?"}'
+```
+
+Para manter o contexto, envie o `conversation_id` recebido na resposta nas
+requisições seguintes. O `X-Request-ID` é devolvido em cada resposta e serve para
+correlacionar logs e registros de auditoria, sem revelar dados financeiros.
+
+As categorias aceitas são `alimentacao`, `mercado`, `transporte`, `moradia`,
+`saude`, `lazer`, `educacao`, `assinaturas`, `contas`, `salario`,
+`investimentos` e `outros`. Os valores monetários são validados como `Decimal` e
+armazenados com duas casas decimais; valores binários de ponto flutuante não são
+aceitos. Datas usadas pelas tools incluem timezone, e o assistente usa o timezone
+configurado no servidor para interpretar referências como "hoje" e "este mês".
+
+O escopo financeiro atual é registrar receitas e despesas, listar transações e
+calcular resumos no backend. PIX, transferências, pagamentos bancários, boletos,
+compras e Open Finance permanecem indisponíveis. Não há movimentação de dinheiro
+nem integração bancária por esta API.
 
 ## Migrations
 
@@ -275,7 +327,7 @@ testes locais ou pipelines sem cofre de segredos.
 
 ## Fora do escopo atual
 
-- regras de negócio e persistência de agenda, lembretes, contas e finanças;
+- regras de negócio e persistência de agenda, lembretes e contas;
 - Telegram e integrações externas além do Gemini;
 - autenticação de usuários finais e interface gráfica;
 - PIX, transferência, pagamento bancário, compras, shell, SQL arbitrário,

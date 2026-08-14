@@ -11,9 +11,12 @@ from app.repositories import (
     ConversationRepository,
     MessageRepository,
     ToolCallRepository,
+    TransactionRepository,
     UserRepository,
 )
+from app.services import FinancialService
 from app.tools.executor import ToolExecutor
+from app.tools.financial import FinancialToolHandlers
 from app.tools.observability import ToolObservability
 from app.tools.policy import ConversationContextValidator, PendingConfirmationStore, ToolPolicy
 from app.tools.registry import ToolRegistry
@@ -28,6 +31,7 @@ def get_assistant_service(
     settings = get_settings()
     conversation_repository = ConversationRepository(session)
     tool_registry = ToolRegistry()
+    financial_handlers = FinancialToolHandlers(FinancialService(TransactionRepository(session)))
     return AssistantService(
         provider=get_llm_provider(),
         user_repository=UserRepository(session, timezone=settings.timezone),
@@ -44,7 +48,11 @@ def get_assistant_service(
             context_validator=ConversationContextValidator(conversation_repository),
             pending_confirmations=pending_confirmation_store,
         ),
-        tool_executor=ToolExecutor(tool_registry, handlers={}, observability=tool_observability),
+        tool_executor=ToolExecutor(
+            tool_registry,
+            handlers=financial_handlers.handlers(),
+            observability=tool_observability,
+        ),
         tool_call_repository=ToolCallRepository(session),
         tool_observability=tool_observability,
     )
